@@ -1,0 +1,22 @@
+<svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TokenMove Dark Mark">
+  <defs>
+    <linearGradient id="burnArc" x1="24" y1="92" x2="54" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5A3D"/>
+      <stop offset="100%" stop-color="#FFB84D"/>
+    </linearGradient>
+    <linearGradient id="moveArc" x1="68" y1="18" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2EE6A6"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="strideGrad" x1="42" y1="84" x2="72" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB84D"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+  <path d="M 42.5 98.2 A 42 42 0 0 1 56 18.2" stroke="url(#burnArc)" stroke-width="8" stroke-linecap="round"/>
+  <path d="M 73 20.1 A 42 42 0 0 1 60 102" stroke="url(#moveArc)" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="69" cy="36" r="6.8" fill="#FFFFFF"/>
+  <path d="M 41 53 Q 53 43 64 50 Q 73 55 82 44" stroke="#FFFFFF" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 61 50 Q 55 65 42 82" stroke="url(#strideGrad)" stroke-width="7.6" stroke-linecap="round"/>
+  <path d="M 58 63 L 74 68 L 69 85" stroke="#2EE6A6" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

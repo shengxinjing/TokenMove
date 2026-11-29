@@ -1,0 +1,37 @@
+<svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TokenMove Logo">
+  <defs>
+    <linearGradient id="tmBg" x1="10" y1="6" x2="110" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C2131"/>
+      <stop offset="100%" stop-color="#0D1018"/>
+    </linearGradient>
+    <radialGradient id="tmGlow" cx="62" cy="56" r="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B4A" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#2EE6A6" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0D1018" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="burnArc" x1="24" y1="92" x2="54" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5A3D"/>
+      <stop offset="100%" stop-color="#FFB84D"/>
+    </linearGradient>
+    <linearGradient id="moveArc" x1="68" y1="18" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2EE6A6"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="strideGrad" x1="42" y1="84" x2="72" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB84D"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="112" height="112" rx="28" fill="url(#tmBg)"/>
+  <rect x="4" y="4" width="112" height="112" rx="28" fill="url(#tmGlow)"/>
+  <rect x="4.75" y="4.75" width="110.5" height="110.5" rx="27.25" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
+  <circle cx="60" cy="60" r="42" stroke="rgba(255,255,255,0.08)" stroke-width="6.5"/>
+  <path d="M 42.5 98.2 A 42 42 0 0 1 56 18.2" stroke="url(#burnArc)" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M 73 20.1 A 42 42 0 0 1 60 102" stroke="url(#moveArc)" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M 27 56 L 34 56" stroke="#FFB84D" stroke-width="3.6" stroke-linecap="round" opacity="0.85"/>
+  <path d="M 24 66 L 33 66" stroke="#FF6B4A" stroke-width="3.6" stroke-linecap="round" opacity="0.65"/>
+  <circle cx="69" cy="36" r="6.2" fill="#FFFFFF"/>
+  <path d="M 41 53 Q 53 43 64 50 Q 73 55 82 44" stroke="#FFFFFF" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 61 50 Q 55 65 42 82" stroke="url(#strideGrad)" stroke-width="6.8" stroke-linecap="round"/>
+  <path d="M 58 63 L 74 68 L 69 85" stroke="#2EE6A6" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

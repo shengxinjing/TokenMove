@@ -1,0 +1,90 @@
+<svg width="860" height="200" viewBox="0 0 860 200" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TokenMove - Burn tokens, move your body.">
+  <defs>
+    <linearGradient id="bannerBg" x1="0" y1="0" x2="860" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141926"/>
+      <stop offset="55%" stop-color="#0E121C"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <radialGradient id="ambientLeft" cx="130" cy="100" r="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B4A" stop-opacity="0.18"/>
+      <stop offset="55%" stop-color="#FFB84D" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0E121C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ambientRight" cx="760" cy="105" r="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2EE6A6" stop-opacity="0.16"/>
+      <stop offset="60%" stop-color="#38BDF8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0E121C" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tmBg" x1="10" y1="6" x2="110" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2538"/>
+      <stop offset="100%" stop-color="#0D1018"/>
+    </linearGradient>
+    <linearGradient id="burnArc" x1="24" y1="92" x2="54" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF5A3D"/>
+      <stop offset="100%" stop-color="#FFB84D"/>
+    </linearGradient>
+    <linearGradient id="moveArc" x1="68" y1="18" x2="96" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2EE6A6"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="strideGrad" x1="42" y1="84" x2="72" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB84D"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="wordMove" x1="336" y1="68" x2="468" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B4A"/>
+      <stop offset="46%" stop-color="#FFB84D"/>
+      <stop offset="100%" stop-color="#2EE6A6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Card background -->
+  <rect x="1" y="1" width="858" height="198" rx="20" fill="url(#bannerBg)" stroke="rgba(255,255,255,0.10)" stroke-width="1.5"/>
+  <rect x="1" y="1" width="858" height="198" rx="20" fill="url(#ambientLeft)"/>
+  <rect x="1" y="1" width="858" height="198" rx="20" fill="url(#ambientRight)"/>
+
+  <!-- Subtle right-side decorative energy rings -->
+  <g opacity="0.22">
+    <circle cx="758" cy="100" r="64" stroke="rgba(255,255,255,0.12)" stroke-width="2" stroke-dasharray="6 8"/>
+    <path d="M 728 156 A 64 64 0 0 1 752 36.5" stroke="url(#burnArc)" stroke-width="5" stroke-linecap="round"/>
+    <path d="M 776 38.6 A 64 64 0 0 1 758 164" stroke="url(#moveArc)" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="758" cy="100" r="38" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>
+  </g>
+  <text x="758" y="96" text-anchor="middle" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" opacity="0.9">100%</text>
+  <text x="758" y="114" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" letter-spacing="0.06em" opacity="0.9">MOVE</text>
+
+  <!-- Brand Mark -->
+  <g transform="translate(46, 38) scale(1.033)">
+    <rect x="4" y="4" width="112" height="112" rx="28" fill="url(#tmBg)"/>
+    <rect x="4.75" y="4.75" width="110.5" height="110.5" rx="27.25" stroke="rgba(255,255,255,0.14)" stroke-width="1.5"/>
+    <circle cx="60" cy="60" r="42" stroke="rgba(255,255,255,0.08)" stroke-width="6.5"/>
+    <path d="M 42.5 98.2 A 42 42 0 0 1 56 18.2" stroke="url(#burnArc)" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M 73 20.1 A 42 42 0 0 1 60 102" stroke="url(#moveArc)" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M 27 56 L 34 56" stroke="#FFB84D" stroke-width="3.6" stroke-linecap="round" opacity="0.85"/>
+    <path d="M 24 66 L 33 66" stroke="#FF6B4A" stroke-width="3.6" stroke-linecap="round" opacity="0.65"/>
+    <circle cx="69" cy="36" r="6.2" fill="#FFFFFF"/>
+    <path d="M 41 53 Q 53 43 64 50 Q 73 55 82 44" stroke="#FFFFFF" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 61 50 Q 55 65 42 82" stroke="url(#strideGrad)" stroke-width="6.8" stroke-linecap="round"/>
+    <path d="M 58 63 L 74 68 L 69 85" stroke="#2EE6A6" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Wordmark + Tagline -->
+  <text x="200" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="48" font-weight="800" letter-spacing="-1.2">
+    <tspan fill="#F8FAFC">Token</tspan><tspan fill="url(#wordMove)">Move</tspan>
+  </text>
+  <text x="202" y="122" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="500" letter-spacing="0.2">
+    Burn tokens, move your body.
+  </text>
+
+  <!-- Feature Pills -->
+  <g transform="translate(200, 140)">
+    <rect x="0" y="0" width="154" height="26" rx="13" fill="rgba(46, 230, 166, 0.12)" stroke="rgba(46, 230, 166, 0.34)" stroke-width="1"/>
+    <text x="77" y="17" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600">Never Blocks Agents</text>
+
+    <rect x="164" y="0" width="152" height="26" rx="13" fill="rgba(56, 189, 248, 0.12)" stroke="rgba(56, 189, 248, 0.34)" stroke-width="1"/>
+    <text x="240" y="17" text-anchor="middle" fill="#7DD3FC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600">100% Local MediaPipe</text>
+
+    <rect x="326" y="0" width="132" height="26" rx="13" fill="rgba(255, 184, 77, 0.12)" stroke="rgba(255, 184, 77, 0.34)" stroke-width="1"/>
+    <text x="392" y="17" text-anchor="middle" fill="#FCD34D" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="600">Magpie + Agents</text>
+  </g>
+</svg>

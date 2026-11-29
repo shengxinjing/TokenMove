@@ -1,0 +1,66 @@
+{
+  "name": "tokenmove",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Burn tokens, move your body. Non-blocking developer movement reminders powered by AI token usage or active-time intervals, with 100% local MediaPipe Pose verification.",
+  "author": "shengxinjing",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shengxinjing/TokenMove.git"
+  },
+  "homepage": "https://github.com/shengxinjing/TokenMove#readme",
+  "bugs": {
+    "url": "https://github.com/shengxinjing/TokenMove/issues"
+  },
+  "keywords": [
+    "tokenmove",
+    "coding-agent",
+    "magpie",
+    "claude-code",
+    "codex",
+    "mediapipe",
+    "developer-health",
+    "fitness",
+    "exercise",
+    "break-reminder",
+    "interval-timer"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "tokenmove": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src",
+    "src/studio/public",
+    "assets",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "build": "tsc -p tsconfig.build.json && node -e \"import('node:fs').then((fs) => fs.chmodSync('dist/src/cli.js', 0o755))\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
+    "prepublishOnly": "npm run clean && npm run typecheck && npm test",
+    "studio": "npm run build && node dist/src/cli.js studio --open",
+    "daemon": "npm run build && node dist/src/cli.js daemon",
+    "status": "npm run build && node dist/src/cli.js status",
+    "move": "npm run build && node dist/src/cli.js move",
+    "interval": "npm run build && node dist/src/cli.js interval"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.21"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3"
+  }
+}

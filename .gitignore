@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+docs/
+# Build & test outputs
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local runtime state & logs
+.tokenmove/
+*.log
+npm-debug.log*
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
