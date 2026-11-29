@@ -1,18 +1,25 @@
+import { StudioAudioCoach } from "./audio.js";
 import {
   CameraCancelledError,
   CameraStartError,
   type CameraSessionHandle,
   startCamera,
 } from "./camera.js";
-import { playCompletionChime } from "./chime.js";
+import { playCompletionChime, playStepChime } from "./chime.js";
 import {
   EXERCISE_CATALOG,
   type ExerciseDefinition,
   getExerciseDefinition,
 } from "./exercises/catalog.js";
 import type { ExerciseId } from "./exercises/types.js";
-import { formatGuidance, formatPhase } from "./hud.js";
-import { clearPoseOverlay, drawPoseOverlay } from "./overlay.js";
+import { formatGuidance, formatPhase, formatSessionGuidance } from "./hud.js";
+import {
+  clearPoseOverlay,
+  createNeckWriteOverlayVisualState,
+  drawPoseOverlay,
+  resetNeckWriteOverlayVisualState,
+  updateNeckWriteOverlayVisualState,
+} from "./overlay.js";
 import {
   closeCachedPoseLandmarker,
   detectPoseForVideo,
@@ -95,6 +102,8 @@ const hudBannerEl = mustGetElement<HTMLDivElement>("hud-banner");
 const hudGuidanceEl = mustGetElement<HTMLParagraphElement>("hud-guidance");
 const daemonStatusBadgeEl = mustGetElement<HTMLSpanElement>("daemon-status-badge");
 const modeBadgeEl = mustGetElement<HTMLSpanElement>("mode-badge");
+const bgmToggleBtnEl = optionalGetElement<HTMLButtonElement>("bgm-toggle-btn");
+const voiceToggleBtnEl = optionalGetElement<HTMLButtonElement>("voice-toggle-btn");
 const exerciseListEl = mustGetElement<HTMLDivElement>("exercise-list");
 const exerciseStepsEl = mustGetElement<HTMLOListElement>("exercise-steps");
 const framingHintEl = mustGetElement<HTMLParagraphElement>("framing-hint");
@@ -132,6 +141,8 @@ let runToken = 0;
 let activeRunAbort: AbortController | null = null;
 let cameraHandle: CameraSessionHandle | null = null;
 let session: ExerciseSession | null = null;
+const audioCoach = new StudioAudioCoach();
+const neckOverlayVisualState = createNeckWriteOverlayVisualState();
 let rafId: number | null = null;
 let tickIntervalId: number | null = null;
 let lastInferAtMs = 0;
@@ -941,11 +952,26 @@ function init(): void {
   renderScheduleControls();
 
   debugPanelEl.hidden = !debugEnabled;
+  renderAudioToggleButtons();
   renderExerciseSelector();
   renderExerciseDetails(getExerciseDefinition(selectedExerciseId));
   setViewState("idle");
 
   void refreshDaemonStatus(STATUS_TIMEOUT_MS);
+
+  bgmToggleBtnEl?.addEventListener("click", () => {
+    audioCoach.setBgmEnabled(!audioCoach.isBgmEnabled(), viewState === "active");
+    renderAudioToggleButtons();
+  });
+
+  voiceToggleBtnEl?.addEventListener("click", () => {
+    audioCoach.setVoiceEnabled(!audioCoach.isVoiceEnabled());
+    renderAudioToggleButtons();
+    if (audioCoach.isVoiceEnabled() && viewState === "active") {
+      const def = getExerciseDefinition(selectedExerciseId);
+      void audioCoach.preloadExercise(selectedExerciseId, def.targetReps);
+    }
+  });
 
   startBtnEl.addEventListener("click", () => {
     void beginSession();
@@ -1009,6 +1035,21 @@ function init(): void {
       pauseForVisibilityLoss();
     }
   });
+}
+
+function renderAudioToggleButtons(): void {
+  if (bgmToggleBtnEl) {
+    const on = audioCoach.isBgmEnabled();
+    bgmToggleBtnEl.textContent = on ? "配乐 开" : "配乐 关";
+    bgmToggleBtnEl.classList.toggle("is-on", on);
+    bgmToggleBtnEl.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  if (voiceToggleBtnEl) {
+    const on = audioCoach.isVoiceEnabled();
+    voiceToggleBtnEl.textContent = on ? "语音 开" : "语音 关";
+    voiceToggleBtnEl.classList.toggle("is-on", on);
+    voiceToggleBtnEl.setAttribute("aria-pressed", on ? "true" : "false");
+  }
 }
 
 function renderExerciseSelector(): void {
@@ -1202,6 +1243,9 @@ async function beginSession(): Promise<void> {
   runAbort.signal.addEventListener("abort", clearPrepareTimer, { once: true });
 
   const def = getExerciseDefinition(selectedExerciseId);
+  // Unlock WebAudio synchronously inside the click gesture and warm up voice clips.
+  audioCoach.unlock();
+  void audioCoach.preloadExercise(selectedExerciseId, def.targetReps);
   const tracker = def.createTracker();
   session = null;
   pendingRetryBreakId = null;
@@ -1396,6 +1440,9 @@ async function beginSession(): Promise<void> {
       sendBreakStart(sessionBreakId, attemptId, sessionSnoozeCount);
     }
 
+    audioCoach.startBgm();
+    audioCoach.playExerciseStart(selectedExerciseId);
+
     startSessionLoops(
       currentRun,
       attemptId,
@@ -1492,7 +1539,43 @@ function startSessionLoops(
           lastFpsSampleMs = inferTimestampMs;
         }
 
-        drawPoseOverlay(canvasEl, videoEl, landmarks);
+        if (snapshot.neckWrite) {
+          updateNeckWriteOverlayVisualState(
+            neckOverlayVisualState,
+            snapshot.neckWrite,
+            snapshot.repCompleted,
+            inferTimestampMs,
+          );
+          drawPoseOverlay(canvasEl, videoEl, landmarks, {
+            neckWrite: snapshot.neckWrite,
+            neckVisual: neckOverlayVisualState,
+            nowMs: inferTimestampMs,
+          });
+          if (snapshot.status === "active") {
+            if (snapshot.repCompleted) {
+              playStepChime("rep");
+              audioCoach.playRepCheer(
+                selectedExerciseId,
+                snapshot.reps,
+                snapshot.targetReps,
+              );
+            } else if (snapshot.neckWrite.newlyCompletedStroke) {
+              playStepChime("stroke");
+            } else if (snapshot.neckWrite.newlyRecognizedSector) {
+              playStepChime("step", snapshot.neckWrite.visitedSectors.length);
+            }
+          }
+        } else {
+          drawPoseOverlay(canvasEl, videoEl, landmarks);
+          if (snapshot.status === "active" && snapshot.repCompleted) {
+            playStepChime("rep");
+            audioCoach.playRepCheer(
+              selectedExerciseId,
+              snapshot.reps,
+              snapshot.targetReps,
+            );
+          }
+        }
         applySessionSnapshot(
           snapshot,
           attemptId,
@@ -1555,7 +1638,10 @@ function applySessionSnapshot(
     snapshot.progress,
     formatPhase(snapshot.phase),
   );
-  hudGuidanceEl.textContent = formatGuidance(snapshot.guidance);
+  hudGuidanceEl.textContent = formatSessionGuidance(
+    snapshot.guidance,
+    snapshot.neckWrite,
+  );
 
   if (debugEnabled) {
     renderDebug(snapshot);
@@ -1594,9 +1680,10 @@ async function handleSessionCompleted(
   const completionRun = runToken;
   lastCompletionRun = completionRun;
   abortActiveRun();
-  stopMediaAndLoop();
+  stopMediaAndLoop({ keepVoice: true });
 
   playCompletionChime();
+  audioCoach.playComplete();
 
   const def = getExerciseDefinition(selectedExerciseId);
   const seconds = Math.max(1, Math.round(snapshot.elapsedMs / 1000));
@@ -1969,7 +2056,7 @@ function pauseForVisibilityLoss(): void {
   );
 }
 
-function stopMediaAndLoop(): void {
+function stopMediaAndLoop(options?: { keepVoice?: boolean }): void {
   if (rafId !== null) {
     window.cancelAnimationFrame(rafId);
     rafId = null;
@@ -1982,6 +2069,11 @@ function stopMediaAndLoop(): void {
     cameraHandle.stop();
     cameraHandle = null;
   }
+  audioCoach.stopBgm();
+  if (!options?.keepVoice) {
+    audioCoach.stopVoice();
+  }
+  resetNeckWriteOverlayVisualState(neckOverlayVisualState);
   clearPoseOverlay(canvasEl);
 }
 
@@ -1990,12 +2082,18 @@ function renderDebug(snapshot: SessionSnapshot): void {
     .map(([k, v]) => `${k}=${Number.isFinite(v) ? v.toFixed(3) : String(v)}`)
     .join("  ");
 
-  debugTextEl.textContent = [
+  const lines = [
     `delegate=${activeDelegate}  fps=${estimatedFps.toFixed(1)}`,
     `phase=${snapshot.phase}  gate=${snapshot.gateOk}  progress=${snapshot.progress.toFixed(2)}`,
     `reps=${snapshot.reps}/${snapshot.targetReps}  elapsed=${Math.round(snapshot.elapsedMs)}ms`,
     metricPairs || "(no metrics)",
-  ].join("\n");
+  ];
+  if (snapshot.neckWrite) {
+    lines.push(
+      `sectors=[${snapshot.neckWrite.visitedSectors.join(",")}]  strokes=[${snapshot.neckWrite.completedStrokes.join(",")}]  next=${snapshot.neckWrite.nextSector ?? "-"}`,
+    );
+  }
+  debugTextEl.textContent = lines.join("\n");
 }
 
 init();

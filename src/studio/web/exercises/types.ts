@@ -34,6 +34,25 @@ export interface PoseFrame {
   aspectRatio: number;
 }
 
+export type NeckSector = "L" | "R" | "U" | "D" | "UL" | "UR" | "DL" | "DR";
+
+export type NeckStrokeId = "heng" | "shu" | "pie" | "na";
+
+export interface NeckWriteVisualState {
+  readonly phase: "framing" | "calibrating" | "writing" | "centering";
+  readonly cursorX: number;
+  readonly cursorY: number;
+  readonly cursorValid: boolean;
+  readonly holdProgress: number;
+  readonly visitedSectors: readonly NeckSector[];
+  readonly newlyRecognizedSector: NeckSector | null;
+  readonly activeSector: NeckSector | null;
+  readonly nextSector: NeckSector | null;
+  readonly completedStrokes: readonly NeckStrokeId[];
+  readonly newlyCompletedStroke: NeckStrokeId | null;
+  readonly centerRadius: number;
+}
+
 export interface TrackerOutput {
   reps: number;
   repCompleted: boolean;
@@ -42,6 +61,7 @@ export interface TrackerOutput {
   progress: number;
   gateOk: boolean;
   metrics: Readonly<Record<string, number>>;
+  neckWrite?: NeckWriteVisualState;
 }
 
 export interface ExerciseTracker {

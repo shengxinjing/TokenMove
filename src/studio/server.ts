@@ -4,6 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { VOICE_CLIP_FILENAMES } from "./web/voice-clips.js";
 
 export interface BreakCompleteResult {
   kind: "completed" | "already-completed" | "inactive";
@@ -588,6 +589,21 @@ async function handleRequest(
         requiredAsset: true,
       },
     );
+    return;
+  }
+
+  if (pathname.startsWith("/audio/")) {
+    const fileName = pathname.slice("/audio/".length);
+    if (!VOICE_CLIP_FILENAMES.has(fileName)) {
+      sendText(res, 404, "Not found", "no-cache", headOnly);
+      return;
+    }
+    await serveFile(res, path.join(paths.publicDir, "audio", fileName), {
+      contentType: "audio/mpeg",
+      cacheControl: "public, max-age=3600",
+      headOnly,
+      requiredAsset: false,
+    });
     return;
   }
 

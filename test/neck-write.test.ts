@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NeckWriteTracker } from "../src/studio/web/exercises/neck-write.js";
 import { POSE_INDEX } from "../src/studio/web/exercises/pose-math.js";
-import type { TrackerOutput } from "../src/studio/web/exercises/types.js";
+import type { NeckSector, TrackerOutput } from "../src/studio/web/exercises/types.js";
+import { formatSessionGuidance } from "../src/studio/web/hud.js";
 import {
   createDefaultLandmarks,
   makePoseFrame,
@@ -242,4 +243,147 @@ test("NeckWriteTracker resets calibration and centering dwell on frame gap > MAX
   const afterCenterGap = tracker.update(neckFrame((t += 600), CENTER_X, CENTER_Y));
   assert.equal(afterCenterGap.phase, "centering");
   assert.equal(afterCenterGap.reps, 1);
+});
+
+test("NeckWriteTracker resists yaw foreshortening in realistic desk webcam geometry", () => {
+  // Realistic MacBook 4:3 desk framing: nose at y=0.42, shoulders at y=0.78, eyeScale=0.10.
+  // Previously dividing (nose.y - shoulderMid.y) = -0.36 by shrinking live eyeScale during yaw
+  // injected a huge fake upward jump (-0.56) that made DL/DR/D unreachable.
+  const tracker = new NeckWriteTracker();
+  const deskFrame = (
+    timestampMs: number,
+    noseX: number,
+    noseY: number,
+    eyeHalfWidth: number,
+  ) =>
+    makePoseFrame(
+      timestampMs,
+      {
+        [POSE_INDEX.NOSE]: { x: noseX, y: noseY },
+        [POSE_INDEX.LEFT_EYE]: { x: noseX - eyeHalfWidth, y: noseY - 0.03 },
+        [POSE_INDEX.RIGHT_EYE]: { x: noseX + eyeHalfWidth, y: noseY - 0.03 },
+        [POSE_INDEX.LEFT_EAR]: { x: noseX - eyeHalfWidth * 2, y: noseY - 0.02 },
+        [POSE_INDEX.RIGHT_EAR]: { x: noseX + eyeHalfWidth * 2, y: noseY - 0.02 },
+        [POSE_INDEX.LEFT_SHOULDER]: { x: 0.25, y: 0.78 },
+        [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.75, y: 0.78 },
+      },
+      { aspectRatio: 4 / 3 },
+    );
+
+  // Calibrate at neutral with eyeHalfWidth = 0.0375 -> eyeScale = 0.075 * 4/3 = 0.10.
+  assert.equal(tracker.update(deskFrame(0, 0.5, 0.42, 0.0375)).phase, "calibrating");
+  const ready = tracker.update(deskFrame(400, 0.5, 0.42, 0.0375));
+  assert.equal(ready.phase, "writing");
+
+  // Turn head to visual RIGHT (raw nose.x decreases) with 25% yaw foreshortening of eye width.
+  const rightTurn = tracker.update(deskFrame(500, 0.465, 0.42, 0.028));
+  assert.equal(rightTurn.neckWrite?.newlyRecognizedSector, "R");
+  assert.ok(Math.abs(rightTurn.neckWrite?.cursorY ?? 1) < 1e-6);
+
+  // Chin moves down-left (raw nose.x increases, nose.y increases) while eyes are foreshortened 25%.
+  const downLeft = tracker.update(deskFrame(600, 0.528, 0.442, 0.028));
+  assert.equal(downLeft.neckWrite?.newlyRecognizedSector, "DL");
+  assert.ok((downLeft.neckWrite?.cursorX ?? 0) < -0.8);
+  assert.ok((downLeft.neckWrite?.cursorY ?? 0) > 0.8);
+
+  // Chin moves down-right (raw nose.x decreases, nose.y increases) while eyes are foreshortened 25%.
+  const downRight = tracker.update(deskFrame(700, 0.472, 0.442, 0.028));
+  assert.equal(downRight.neckWrite?.newlyRecognizedSector, "DR");
+});
+
+test("NeckWriteTracker preserves calibration and progress when eyes or ears are occluded mid-turn", () => {
+  const tracker = new NeckWriteTracker();
+  let t = calibrate(tracker);
+
+  // Hit L first (mirrored: raw nose.x increases -> screen left).
+  const first = tracker.update(neckFrame((t += 100), CENTER_X + 0.04, CENTER_Y));
+  assert.equal(first.neckWrite?.newlyRecognizedSector, "L");
+  assert.deepEqual(first.neckWrite?.visitedSectors, ["L"]);
+
+  // Occlude one eye (forces getHeadReference to switch to ears) while hitting R.
+  const eyeOccluded = tracker.update(
+    neckFrame((t += 100), CENTER_X - 0.04, CENTER_Y, {
+      [POSE_INDEX.LEFT_EYE]: { visibility: 0.1 },
+    }),
+  );
+  assert.equal(eyeOccluded.phase, "writing");
+  assert.equal(eyeOccluded.neckWrite?.newlyRecognizedSector, "R");
+  assert.equal(eyeOccluded.neckWrite?.newlyCompletedStroke, "heng");
+  assert.deepEqual(eyeOccluded.neckWrite?.completedStrokes, ["heng"]);
+
+  // Occlude BOTH eyes and ears (headRef becomes null) while hitting U.
+  const headRefLost = tracker.update(
+    neckFrame((t += 100), CENTER_X, CENTER_Y - 0.03, {
+      [POSE_INDEX.LEFT_EYE]: { visibility: 0.1 },
+      [POSE_INDEX.RIGHT_EYE]: { visibility: 0.1 },
+      [POSE_INDEX.LEFT_EAR]: { visibility: 0.1 },
+      [POSE_INDEX.RIGHT_EAR]: { visibility: 0.1 },
+    }),
+  );
+  assert.equal(headRefLost.phase, "writing");
+  assert.equal(headRefLost.neckWrite?.newlyRecognizedSector, "U");
+  assert.equal(headRefLost.neckWrite?.visitedSectors.length, 3);
+});
+
+test("NeckWriteTracker tolerates close laptop shoulders near bottom frame edge", () => {
+  const tracker = new NeckWriteTracker();
+  const closeShoulders: LandmarkOverrides = {
+    [POSE_INDEX.LEFT_SHOULDER]: { x: 0.25, y: 1.08, visibility: 0.35 },
+    [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.75, y: 1.08, visibility: 0.35 },
+  };
+
+  assert.equal(
+    tracker.update(neckFrame(0, CENTER_X, CENTER_Y, closeShoulders)).phase,
+    "calibrating",
+  );
+  const ready = tracker.update(neckFrame(400, CENTER_X, CENTER_Y, closeShoulders));
+  assert.equal(ready.phase, "writing");
+  assert.equal(ready.gateOk, true);
+
+  const hit = tracker.update(neckFrame(500, CENTER_X + 0.04, CENTER_Y, closeShoulders));
+  assert.equal(hit.neckWrite?.newlyRecognizedSector, "L");
+});
+
+test("NeckWriteTracker emits step-by-step strokes, adaptive nextSector, and mirrored cursor", () => {
+  const tracker = new NeckWriteTracker();
+  let t = calibrate(tracker);
+
+  // User starts with visual RIGHT (raw nose.x < CENTER_X) instead of default LEFT.
+  const step1 = tracker.update(neckFrame((t += 100), CENTER_X - 0.04, CENTER_Y));
+  assert.equal(step1.neckWrite?.newlyRecognizedSector, "R");
+  assert.ok((step1.neckWrite?.cursorX ?? 0) > 0.9);
+  assert.equal(step1.neckWrite?.nextSector, "L");
+  assert.equal(step1.neckWrite?.newlyCompletedStroke, null);
+  assert.match(formatSessionGuidance(step1.guidance, step1.neckWrite), /已识别 1\/8 步.*向左写「横」/);
+
+  // Completing L finishes the "横" stroke and moves guidance to "上" (竖).
+  const step2 = tracker.update(neckFrame((t += 100), CENTER_X + 0.04, CENTER_Y));
+  assert.equal(step2.neckWrite?.newlyRecognizedSector, "L");
+  assert.equal(step2.neckWrite?.newlyCompletedStroke, "heng");
+  assert.deepEqual(step2.neckWrite?.completedStrokes, ["heng"]);
+  assert.equal(step2.neckWrite?.nextSector, "U");
+  assert.match(formatSessionGuidance(step2.guidance, step2.neckWrite), /已完成：横.*向上抬头写「竖」/);
+
+  // Trace remaining 6 sectors in mirrored coordinates to verify every sector and stroke.
+  const remaining: ReadonlyArray<readonly [number, number, NeckSector]> = [
+    [0, -0.03, "U"],
+    [0, 0.03, "D"],
+    [-0.03, -0.025, "UR"],
+    [0.03, 0.025, "DL"],
+    [0.03, -0.025, "UL"],
+    [-0.03, 0.025, "DR"],
+  ];
+
+  let last = step2;
+  for (const [dx, dy, expected] of remaining) {
+    last = tracker.update(neckFrame((t += 100), CENTER_X + dx, CENTER_Y + dy));
+    assert.equal(last.neckWrite?.newlyRecognizedSector, expected);
+  }
+
+  assert.equal(last.reps, 1);
+  assert.equal(last.repCompleted, true);
+  assert.equal(last.phase, "centering");
+  assert.deepEqual(last.neckWrite?.completedStrokes, ["heng", "shu", "pie", "na"]);
+  assert.equal(last.neckWrite?.nextSector, null);
+  assert.match(formatSessionGuidance(last.guidance, last.neckWrite), /这个「米」写完了/);
 });

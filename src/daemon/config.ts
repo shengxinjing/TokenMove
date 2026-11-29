@@ -12,7 +12,7 @@ export const MAX_INTERVAL_MINUTES = 240;
 export const DEFAULT_CONFIG: Readonly<TokenMoveConfig> = {
   magpieBaseUrl: "http://127.0.0.1:3425",
   daemonPort: 4193,
-  thresholdTokens: 30_000,
+  thresholdTokens: 200_000,
   originPolicy: "gateway-only",
   triggerMode: "token",
   intervalMs: null,

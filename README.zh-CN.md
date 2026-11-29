@@ -78,7 +78,7 @@ npm install -g tokenmove
 ### 方式二：免安装直接体验体感页
 
 ```bash
-npx tokenmove studio --open
+npx tokenmove
 ```
 
 ### 方式三：从 GitHub 源码运行
@@ -100,10 +100,10 @@ npm link   # 可选：把 `tokenmove` 命令链接到全局
 ### 场景 1：立刻体验离线摄像头动作核验（零配置、不依赖 Magpie）
 
 ```bash
-tokenmove studio --open
+tokenmove
 ```
 
-命令会启动本地 `http://127.0.0.1:4193` 并自动打开浏览器。任选一项动作，点击开始按钮授权摄像头（仅申请视频 `audio: false`，绝不申请麦克风），跟着画面提示做完次数后，摄像头指示灯会自动熄灭。
+直接输入 `tokenmove` 就会启动本地 `http://127.0.0.1:4193` 并自动打开浏览器（如果本机已有运行中的 Daemon 或 Studio，则直接打开已有页面）。任选一项动作，点击开始按钮授权摄像头（仅申请视频 `audio: false`，绝不申请麦克风），开始运动后会自动播放轻快的本地合成配乐，并由预置离线豆包语音播报动作提示、每完成一次实时加油鼓励与完赛庆祝（顶栏可随时点击 **配乐** / **语音** 开关）；做完次数后，摄像头指示灯会自动熄灭。
 
 ### 场景 2：按自定义时间间隔提醒（独立运行，无需 Magpie 或 Hook）
 
@@ -146,7 +146,7 @@ tokenmove interval off              # 关闭定时提醒，恢复仅按 Token �
 
 1. **启动后台服务**：
    ```bash
-   # 纯 Token 模式（默认阈值 30,000 虚拟输出 Token）
+   # 纯 Token 模式（默认阈值 200,000 虚拟输出 Token）
    tokenmove daemon
 
    # 或混合模式（Token 满额与 45 分钟活跃时长双触发，先到者提醒）
@@ -196,8 +196,9 @@ tokenmove interval off              # 关闭定时提醒，恢复仅按 Token �
 
 | 命令 | 说明 |
 |---|---|
+| `tokenmove [--port 4193] [--no-open]` | 默认入口：直接启动离线 Pose Studio 并自动打开浏览器（若本机已运行则直接复用打开）。 |
 | `tokenmove daemon [--port 4193] [--magpie <url>] [--interval <1-240>] [--mode token\|interval\|hybrid]` | 启动单写者后台服务与本地 Pose Studio。 |
-| `tokenmove studio [--port 4193] [--open]` | 仅启动离线 Pose Studio（独立体验模式，不连 Daemon 和 Magpie）。 |
+| `tokenmove studio [--port 4193] [--open] [--no-open]` | 仅启动离线 Pose Studio（独立体验模式，不连 Daemon 和 Magpie）。 |
 | `tokenmove status [--port 4193] [--json]` | 查看当前模式、阶段、Token 能量槽、定时进度、Magpie 状态与累计统计。 |
 | `tokenmove move [--port 4193] [--no-open] [--notify]` | 手动触发一次运动检查（别名：`check`、`trigger`）。 |
 | `tokenmove interval [<1-240>\|off] [--mode token\|interval\|hybrid] [--port 4193]` | 查看或修改活跃定时间隔与提醒模式。 |
@@ -224,7 +225,7 @@ TokenMove 的所有状态与配置均保存在 `~/.tokenmove/`（可通过环境
 {
   "magpieBaseUrl": "http://127.0.0.1:3425",
   "daemonPort": 4193,
-  "thresholdTokens": 30000,
+  "thresholdTokens": 200000,
   "originPolicy": "gateway-only",
   "triggerMode": "token",
   "intervalMs": null,
@@ -254,6 +255,7 @@ TokenMove 的所有状态与配置均保存在 `~/.tokenmove/`（可通过环境
 npm install
 npm run typecheck          # 严格 TypeScript 类型检查
 npm test                   # 编译并运行全部单元、回放与集成测试
+npm run generate:voice     # 可选：读取 .env 中的 DOUBAO_API_KEY 重新生成豆包离线语音包
 npm pack --dry-run         # 预览 npm 发布包内容
 ```
 

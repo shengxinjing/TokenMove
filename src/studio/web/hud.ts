@@ -1,4 +1,9 @@
-import type { GuidanceCode } from "./exercises/types.js";
+import type {
+  GuidanceCode,
+  NeckSector,
+  NeckStrokeId,
+  NeckWriteVisualState,
+} from "./exercises/types.js";
 
 const GUIDANCE_TEXT: Readonly<Record<GuidanceCode, string>> = {
   "no-pose": "没有看到你：请面向光源，退后半步，让上半身进入画面",
@@ -21,9 +26,9 @@ const GUIDANCE_TEXT: Readonly<Record<GuidanceCode, string>> = {
   "shrug-up": "双肩向耳朵方向耸起",
   "shrug-hold": "在最高点停一下",
   "shrug-down": "慢慢放松落下",
-  "neck-center": "坐正，下巴回到正前方，保持不动",
-  "neck-write": "用下巴慢慢写「米」：横、竖、撇、捺",
-  "neck-done": "这个「米」写完了，回正再写一个",
+  "neck-center": "坐正看屏幕，下巴停在「米」字中心校准",
+  "neck-write": "用下巴跟着屏幕「米」字慢慢写：横、竖、撇、捺",
+  "neck-done": "这个「米」写完了！下巴回到中心圆圈，准备下一个",
 };
 
 const PHASE_TEXT: Readonly<Record<string, string>> = {
@@ -44,11 +49,71 @@ const PHASE_TEXT: Readonly<Record<string, string>> = {
   writing: "写「米」中",
 };
 
+const NECK_SECTOR_ACTION: Readonly<Record<NeckSector, string>> = {
+  L: "向左写「横」",
+  R: "向右写「横」",
+  U: "向上抬头写「竖」",
+  D: "向下低头写「竖」",
+  UR: "向右上方写「撇」",
+  DL: "向左下方写「撇」",
+  UL: "向左上方写「捺」",
+  DR: "向右下方写「捺」",
+};
+
+const NECK_STROKE_LABELS: Readonly<Record<NeckStrokeId, string>> = {
+  heng: "横",
+  shu: "竖",
+  pie: "撇",
+  na: "捺",
+};
+
 export function formatGuidance(code: GuidanceCode | null): string {
   if (!code) {
     return "保持自然呼吸，跟随画面提示完成动作";
   }
   return GUIDANCE_TEXT[code];
+}
+
+export function formatSessionGuidance(
+  code: GuidanceCode | null,
+  neckWrite?: NeckWriteVisualState,
+): string {
+  if (!neckWrite) {
+    return formatGuidance(code);
+  }
+
+  if (neckWrite.phase === "framing") {
+    if (code === "no-pose") {
+      return GUIDANCE_TEXT["no-pose"];
+    }
+    return "请坐正，让面部和双肩进入画面，对照屏幕中央「米」字开始";
+  }
+
+  if (neckWrite.phase === "calibrating") {
+    return "坐正看屏幕，下巴停在「米」字中心圆圈校准...";
+  }
+
+  if (neckWrite.phase === "centering") {
+    return "这个「米」写完了！下巴回到中心圆圈，准备写下一个";
+  }
+
+  const visitedCount = neckWrite.visitedSectors.length;
+  const nextPrompt = neckWrite.nextSector
+    ? `下巴${NECK_SECTOR_ACTION[neckWrite.nextSector]}`
+    : "继续完成剩余笔画";
+
+  if (visitedCount === 0) {
+    return `校准完成！跟随亮起方向：${nextPrompt}（0/8）`;
+  }
+
+  if (neckWrite.completedStrokes.length > 0) {
+    const doneLabels = neckWrite.completedStrokes
+      .map((id) => NECK_STROKE_LABELS[id])
+      .join("、");
+    return `已识别 ${visitedCount}/8 步（已完成：${doneLabels}）· 下一步：${nextPrompt}`;
+  }
+
+  return `已识别 ${visitedCount}/8 步 · 下一步：${nextPrompt}`;
 }
 
 export function formatPhase(phase: string): string {

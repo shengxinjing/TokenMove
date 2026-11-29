@@ -77,7 +77,7 @@ npm install -g tokenmove
 ### Option 2: Try Pose Studio with zero install
 
 ```bash
-npx tokenmove studio --open
+npx tokenmove
 ```
 
 ### Option 3: Run from source
@@ -99,10 +99,10 @@ Pick the workflow that matches how you work. You can switch modes at any time wi
 ### 1. Try Pose Studio Right Away (No Daemon, No Magpie)
 
 ```bash
-tokenmove studio --open
+tokenmove
 ```
 
-This starts the local offline server at `http://127.0.0.1:4193` and opens your browser. Choose one of the 4 exercises, click **Start** to grant video-only camera permission (`audio: false`), follow the on-screen posture cues, and watch the camera release automatically once you finish.
+Running bare `tokenmove` starts the local offline server at `http://127.0.0.1:4193` and opens your browser immediately (if a local TokenMove daemon or Studio is already running on that port, it opens the running page directly). Choose one of the 4 exercises, click **Start** to grant video-only camera permission (`audio: false`), enjoy gentle procedural background music plus pre-bundled offline Doubao Chinese voice guidance and rep cheers (toggleable anytime via the **配乐** / **语音** pills in the top bar), and watch the camera release automatically once you finish.
 
 ### 2. Fixed Active-Time Interval Reminders (Standalone, No Magpie Needed)
 
@@ -145,7 +145,7 @@ If you route Claude Code, Codex, or OpenCode through a local Magpie gateway (`ht
 
 1. **Start the daemon**:
    ```bash
-   # Token-only mode (default: 30,000 virtual output tokens)
+   # Token-only mode (default: 200,000 virtual output tokens)
    tokenmove daemon
 
    # Or hybrid mode (token threshold OR 45 active minutes, whichever comes first)
@@ -195,8 +195,9 @@ All 4 exercises use hysteresis-based rep counting to prevent jitter and work wit
 
 | Command | Description |
 |---|---|
+| `tokenmove [--port 4193] [--no-open]` | Default command: start Pose Studio and open it in your browser (or open an already-running local Studio/daemon). |
 | `tokenmove daemon [--port 4193] [--magpie <url>] [--interval <1-240>] [--mode token\|interval\|hybrid]` | Start the single-writer background daemon and local Pose Studio server. |
-| `tokenmove studio [--port 4193] [--open]` | Start Pose Studio in standalone mode without the daemon or Magpie. |
+| `tokenmove studio [--port 4193] [--open] [--no-open]` | Start Pose Studio in standalone mode without the daemon or Magpie. |
 | `tokenmove status [--port 4193] [--json]` | Display current mode, phase, token meter, interval timer, Magpie health, and stats. |
 | `tokenmove move [--port 4193] [--no-open] [--notify]` | Manually trigger an exercise break right now (aliases: `check`, `trigger`). |
 | `tokenmove interval [<1-240>\|off] [--mode token\|interval\|hybrid] [--port 4193]` | View or update the active-time reminder interval and trigger mode. |
@@ -223,7 +224,7 @@ Default `config.json` options:
 {
   "magpieBaseUrl": "http://127.0.0.1:3425",
   "daemonPort": 4193,
-  "thresholdTokens": 30000,
+  "thresholdTokens": 200000,
   "originPolicy": "gateway-only",
   "triggerMode": "token",
   "intervalMs": null,
@@ -253,6 +254,7 @@ Default `config.json` options:
 npm install
 npm run typecheck          # Strict TypeScript check
 npm test                   # Build and run all unit, replay, and integration tests
+npm run generate:voice     # Optional: regenerate offline Doubao MP3 voice clips using DOUBAO_API_KEY in .env
 npm pack --dry-run         # Preview published npm tarball contents
 ```
 

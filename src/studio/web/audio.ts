@@ -1,0 +1,546 @@
+import { getSharedAudioContext } from "./chime.js";
+import type { ExerciseId } from "./exercises/types.js";
+import {
+  type VoiceClipId,
+  getPreloadClipsForExercise,
+  getStartClipId,
+  getVoiceClipUrl,
+  pickCompletionClip,
+  pickRepCheerClip,
+} from "./voice-clips.js";
+
+const BGM_STORAGE_KEY = "tokenmove.audio.bgm";
+const VOICE_STORAGE_KEY = "tokenmove.audio.voice";
+
+const BPM = 104;
+const EIGHTH_SEC = 60 / BPM / 2;
+const SCHEDULER_INTERVAL_MS = 100;
+const SCHEDULE_AHEAD_SEC = 0.28;
+
+const BGM_NORMAL_GAIN = 0.22;
+const BGM_DUCKED_GAIN = 0.065;
+const VOICE_GAIN = 0.96;
+
+// Warm, uplifting 4-bar chord loop: Fmaj7 -> G6 -> Em7 -> Am7
+const CHORD_PROGRESSION: readonly (readonly number[])[] = [
+  [174.61, 220.0, 261.63, 329.63],
+  [196.0, 246.94, 293.66, 329.63],
+  [164.81, 246.94, 293.66, 392.0],
+  [220.0, 261.63, 329.63, 392.0],
+];
+
+// Gentle pentatonic kalimba plucks per bar (8 eighth-note slots; null = rest)
+const MELODY_PATTERN: readonly (readonly (number | null)[])[] = [
+  [523.25, null, 659.25, null, 587.33, null, 659.25, 783.99],
+  [587.33, null, 659.25, null, 783.99, null, 659.25, null],
+  [493.88, null, 587.33, null, 659.25, null, 783.99, 659.25],
+  [523.25, null, 659.25, 587.33, 523.25, null, 440.0, null],
+];
+
+function readBooleanPreference(key: string, fallback: boolean): boolean {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "0" || raw === "false") {
+      return false;
+    }
+    if (raw === "1" || raw === "true") {
+      return true;
+    }
+  } catch {
+    // Ignore storage access failures in strict browser contexts.
+  }
+  return fallback;
+}
+
+function writeBooleanPreference(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? "1" : "0");
+  } catch {
+    // Ignore storage write failures.
+  }
+}
+
+export class StudioAudioCoach {
+  private bgmEnabled: boolean;
+  private voiceEnabled: boolean;
+
+  private bgmRunning = false;
+  private bgmTimerId: number | null = null;
+  private bgmStep = 0;
+  private bgmNextNoteTime = 0;
+  private bgmMasterGain: GainNode | null = null;
+  private bgmFilter: BiquadFilterNode | null = null;
+  private hatNoiseBuffer: AudioBuffer | null = null;
+
+  private voiceGainNode: GainNode | null = null;
+  private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private voicePlaySeq = 0;
+  private completionCounter = 0;
+
+  private readonly decodedCache = new Map<VoiceClipId, AudioBuffer>();
+  private readonly pendingLoads = new Map<VoiceClipId, Promise<AudioBuffer | null>>();
+
+  constructor() {
+    this.bgmEnabled = readBooleanPreference(BGM_STORAGE_KEY, true);
+    this.voiceEnabled = readBooleanPreference(VOICE_STORAGE_KEY, true);
+  }
+
+  isBgmEnabled(): boolean {
+    return this.bgmEnabled;
+  }
+
+  isVoiceEnabled(): boolean {
+    return this.voiceEnabled;
+  }
+
+  setBgmEnabled(enabled: boolean, sessionActive: boolean): void {
+    this.bgmEnabled = enabled;
+    writeBooleanPreference(BGM_STORAGE_KEY, enabled);
+    if (!enabled) {
+      this.stopBgm();
+    } else if (sessionActive) {
+      this.unlock();
+      this.startBgm();
+    }
+  }
+
+  setVoiceEnabled(enabled: boolean): void {
+    this.voiceEnabled = enabled;
+    writeBooleanPreference(VOICE_STORAGE_KEY, enabled);
+    if (!enabled) {
+      this.stopVoice();
+    }
+  }
+
+  /**
+   * Must be invoked synchronously inside a user click gesture so the browser
+   * unlocks WebAudio for both procedural BGM and Doubao voice playback.
+   */
+  unlock(): void {
+    try {
+      getSharedAudioContext();
+    } catch {
+      // Audio is strictly best-effort.
+    }
+  }
+
+  async preloadExercise(
+    exerciseId: ExerciseId,
+    targetReps: number,
+  ): Promise<void> {
+    if (!this.voiceEnabled) {
+      return;
+    }
+    const clips = getPreloadClipsForExercise(exerciseId, targetReps);
+    await Promise.allSettled(clips.map((id) => this.loadVoiceBuffer(id)));
+  }
+
+  startBgm(): void {
+    if (!this.bgmEnabled || this.bgmRunning) {
+      return;
+    }
+    try {
+      const ctx = getSharedAudioContext();
+      if (!ctx) {
+        return;
+      }
+
+      this.ensureBgmBus(ctx);
+      if (!this.bgmMasterGain) {
+        return;
+      }
+
+      this.bgmRunning = true;
+      this.bgmStep = 0;
+      this.bgmNextNoteTime = ctx.currentTime + 0.06;
+
+      const targetGain = this.activeVoiceSource ? BGM_DUCKED_GAIN : BGM_NORMAL_GAIN;
+      const now = ctx.currentTime;
+      this.bgmMasterGain.gain.cancelScheduledValues(now);
+      this.bgmMasterGain.gain.setValueAtTime(0.0001, now);
+      this.bgmMasterGain.gain.exponentialRampToValueAtTime(targetGain, now + 0.45);
+
+      this.scheduleBgmWindow(ctx);
+      this.bgmTimerId = window.setInterval(() => {
+        if (!this.bgmRunning) {
+          return;
+        }
+        const activeCtx = getSharedAudioContext();
+        if (activeCtx) {
+          this.scheduleBgmWindow(activeCtx);
+        }
+      }, SCHEDULER_INTERVAL_MS);
+    } catch {
+      this.bgmRunning = false;
+    }
+  }
+
+  stopBgm(): void {
+    if (this.bgmTimerId !== null) {
+      window.clearInterval(this.bgmTimerId);
+      this.bgmTimerId = null;
+    }
+    this.bgmRunning = false;
+
+    try {
+      const ctx = getSharedAudioContext();
+      if (ctx && this.bgmMasterGain) {
+        const now = ctx.currentTime;
+        const currentValue = Math.max(0.0001, this.bgmMasterGain.gain.value);
+        this.bgmMasterGain.gain.cancelScheduledValues(now);
+        this.bgmMasterGain.gain.setValueAtTime(currentValue, now);
+        this.bgmMasterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+      }
+    } catch {
+      // Ignore fade-out errors on teardown.
+    }
+  }
+
+  playExerciseStart(exerciseId: ExerciseId): void {
+    if (!this.voiceEnabled) {
+      return;
+    }
+    void this.playClip(getStartClipId(exerciseId));
+  }
+
+  playRepCheer(exerciseId: ExerciseId, reps: number, targetReps: number): void {
+    if (!this.voiceEnabled) {
+      return;
+    }
+    const clipId = pickRepCheerClip(exerciseId, reps, targetReps);
+    if (!clipId) {
+      return;
+    }
+    void this.playClip(clipId);
+  }
+
+  playComplete(): void {
+    if (!this.voiceEnabled) {
+      return;
+    }
+    const clipId = pickCompletionClip(this.completionCounter);
+    this.completionCounter += 1;
+    void this.playClip(clipId);
+  }
+
+  stopVoice(): void {
+    this.voicePlaySeq += 1;
+    if (this.activeVoiceSource) {
+      const src = this.activeVoiceSource;
+      this.activeVoiceSource = null;
+      src.onended = null;
+      try {
+        src.stop();
+      } catch {
+        // Already stopped.
+      }
+      try {
+        src.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+    }
+    this.updateBgmDucking(false);
+  }
+
+  stopAll(): void {
+    this.stopBgm();
+    this.stopVoice();
+  }
+
+  private async playClip(clipId: VoiceClipId): Promise<void> {
+    if (!this.voiceEnabled) {
+      return;
+    }
+    this.voicePlaySeq += 1;
+    const seq = this.voicePlaySeq;
+
+    const buffer = await this.loadVoiceBuffer(clipId);
+    if (!buffer || seq !== this.voicePlaySeq || !this.voiceEnabled) {
+      return;
+    }
+
+    try {
+      const ctx = getSharedAudioContext();
+      if (!ctx) {
+        return;
+      }
+
+      if (this.activeVoiceSource) {
+        const previous = this.activeVoiceSource;
+        this.activeVoiceSource = null;
+        previous.onended = null;
+        try {
+          previous.stop();
+          previous.disconnect();
+        } catch {
+          // Ignore cleanup errors on superseded source.
+        }
+      }
+
+      if (!this.voiceGainNode || this.voiceGainNode.context !== ctx) {
+        const gain = ctx.createGain();
+        gain.gain.value = VOICE_GAIN;
+        gain.connect(ctx.destination);
+        this.voiceGainNode = gain;
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(this.voiceGainNode);
+      this.activeVoiceSource = source;
+      this.updateBgmDucking(true);
+
+      source.onended = () => {
+        if (this.activeVoiceSource === source) {
+          this.activeVoiceSource = null;
+          this.updateBgmDucking(false);
+        }
+        try {
+          source.disconnect();
+        } catch {
+          // Ignore disconnect errors.
+        }
+      };
+
+      source.start(ctx.currentTime + 0.01);
+    } catch {
+      this.updateBgmDucking(false);
+    }
+  }
+
+  private loadVoiceBuffer(clipId: VoiceClipId): Promise<AudioBuffer | null> {
+    const cached = this.decodedCache.get(clipId);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+    const pending = this.pendingLoads.get(clipId);
+    if (pending) {
+      return pending;
+    }
+
+    const loadPromise = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const ctx = getSharedAudioContext();
+        if (!ctx) {
+          return null;
+        }
+        const response = await fetch(getVoiceClipUrl(clipId), {
+          cache: "force-cache",
+        });
+        if (!response.ok) {
+          return null;
+        }
+        const arrayBuf = await response.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        this.decodedCache.set(clipId, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        this.pendingLoads.delete(clipId);
+      }
+    })();
+
+    this.pendingLoads.set(clipId, loadPromise);
+    return loadPromise;
+  }
+
+  private ensureBgmBus(ctx: AudioContext): void {
+    if (
+      this.bgmMasterGain &&
+      this.bgmFilter &&
+      this.bgmMasterGain.context === ctx
+    ) {
+      return;
+    }
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 2600;
+    filter.Q.value = 0.7;
+
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 0.0001;
+
+    filter.connect(masterGain);
+    masterGain.connect(ctx.destination);
+
+    this.bgmFilter = filter;
+    this.bgmMasterGain = masterGain;
+    this.hatNoiseBuffer = this.createHatNoiseBuffer(ctx);
+  }
+
+  private createHatNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const length = Math.max(1, Math.floor(ctx.sampleRate * 0.032));
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) {
+      const decay = 1 - i / length;
+      channel[i] = (Math.random() * 2 - 1) * decay * decay;
+    }
+    return buffer;
+  }
+
+  private updateBgmDucking(ducked: boolean): void {
+    if (!this.bgmRunning || !this.bgmMasterGain) {
+      return;
+    }
+    try {
+      const ctx = getSharedAudioContext();
+      if (!ctx) {
+        return;
+      }
+      const target = ducked ? BGM_DUCKED_GAIN : BGM_NORMAL_GAIN;
+      const tau = ducked ? 0.08 : 0.22;
+      this.bgmMasterGain.gain.setTargetAtTime(target, ctx.currentTime, tau);
+    } catch {
+      // Ignore ducking errors.
+    }
+  }
+
+  private scheduleBgmWindow(ctx: AudioContext): void {
+    const horizon = ctx.currentTime + SCHEDULE_AHEAD_SEC;
+    while (this.bgmNextNoteTime < horizon) {
+      this.scheduleBgmStep(ctx, this.bgmStep, this.bgmNextNoteTime);
+      this.bgmNextNoteTime += EIGHTH_SEC;
+      this.bgmStep = (this.bgmStep + 1) % 32;
+    }
+  }
+
+  private scheduleBgmStep(
+    ctx: AudioContext,
+    step: number,
+    startTime: number,
+  ): void {
+    const dest = this.bgmFilter;
+    if (!dest) {
+      return;
+    }
+
+    const bar = Math.floor(step / 8);
+    const beatEighth = step % 8;
+
+    // 1. Warm chord pad on the downbeat of each bar
+    if (beatEighth === 0) {
+      const chord = CHORD_PROGRESSION[bar] ?? CHORD_PROGRESSION[0]!;
+      const padDuration = EIGHTH_SEC * 7.8;
+      for (const freq of chord) {
+        this.schedulePadVoice(ctx, dest, freq, startTime, padDuration, 0.085);
+      }
+    }
+
+    // 2. Light pentatonic kalimba pluck
+    const melodyBar = MELODY_PATTERN[bar];
+    const pluckFreq = melodyBar ? melodyBar[beatEighth] : null;
+    if (typeof pluckFreq === "number") {
+      this.schedulePluck(ctx, dest, pluckFreq, startTime, 0.34, 0.11);
+    }
+
+    // 3. Soft warm pulse kick on beats 1 and 3 (plus gentle bar-end pickup)
+    if (beatEighth === 0 || beatEighth === 4 || (bar % 2 === 1 && beatEighth === 6)) {
+      const kickGain = beatEighth === 6 ? 0.11 : 0.18;
+      this.scheduleSoftKick(ctx, dest, startTime, kickGain);
+    }
+
+    // 4. Airy offbeat brushed shaker
+    if (beatEighth % 2 === 1) {
+      this.scheduleSoftHat(ctx, dest, startTime, 0.03);
+    }
+  }
+
+  private schedulePadVoice(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    startTime: number,
+    duration: number,
+    peakGain: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.18);
+    gain.gain.setValueAtTime(peakGain * 0.85, startTime + duration * 0.65);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.03);
+  }
+
+  private schedulePluck(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    startTime: number,
+    duration: number,
+    peakGain: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(startTime);
+    osc.stop(startTime + duration + 0.02);
+  }
+
+  private scheduleSoftKick(
+    ctx: AudioContext,
+    dest: AudioNode,
+    startTime: number,
+    peakGain: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(108, startTime);
+    osc.frequency.exponentialRampToValueAtTime(46, startTime + 0.11);
+
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.16);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(startTime);
+    osc.stop(startTime + 0.18);
+  }
+
+  private scheduleSoftHat(
+    ctx: AudioContext,
+    dest: AudioNode,
+    startTime: number,
+    peakGain: number,
+  ): void {
+    if (!this.hatNoiseBuffer) {
+      return;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.hatNoiseBuffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(5200, startTime);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(peakGain, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.032);
+
+    noise.connect(hp);
+    hp.connect(gain);
+    gain.connect(dest);
+    noise.start(startTime);
+    noise.stop(startTime + 0.04);
+  }
+}

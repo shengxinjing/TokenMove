@@ -110,6 +110,28 @@ body {
   color: var(--muted);
 }
 
+.pill-toggle {
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.pill-toggle:hover {
+  color: var(--text);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.pill-toggle.is-on {
+  color: var(--sky);
+  border-color: rgba(56, 189, 248, 0.36);
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.pill-toggle.is-on:hover {
+  border-color: rgba(56, 189, 248, 0.58);
+  background: rgba(56, 189, 248, 0.16);
+}
+
 .pill[hidden] {
   display: none;
 }

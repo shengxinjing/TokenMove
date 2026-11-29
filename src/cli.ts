@@ -52,8 +52,9 @@ function printHelp(): void {
       "TokenMove CLI",
       "",
       "Usage:",
+      "  tokenmove [--port <number>] [--no-open]   Start Pose Studio and open in browser (default)",
       "  tokenmove daemon [--port <number>] [--magpie <url>] [--interval <1-240>] [--mode token|interval|hybrid]",
-      "  tokenmove studio [--port <number>] [--open]",
+      "  tokenmove studio [--port <number>] [--open] [--no-open]",
       "  tokenmove status [--port <number>] [--json]",
       "  tokenmove move [--port <number>] [--no-open] [--notify]",
       "  tokenmove interval [<1-240>|off] [--mode token|interval|hybrid] [--port <number>]",
@@ -227,8 +228,23 @@ async function handleHookSignalFastPath(argv: readonly string[]): Promise<void> 
 }
 
 function openUrlInBrowser(url: string): void {
+  if (process.env.TOKENMOVE_NO_OPEN === "1") {
+    return;
+  }
   try {
-    const child = spawn("open", [url], {
+    let command: string;
+    let args: string[];
+    if (process.platform === "darwin") {
+      command = "open";
+      args = [url];
+    } else if (process.platform === "win32") {
+      command = "cmd";
+      args = ["/c", "start", "", url];
+    } else {
+      command = "xdg-open";
+      args = [url];
+    }
+    const child = spawn(command, args, {
       stdio: "ignore",
       detached: true,
     });
@@ -494,10 +510,62 @@ async function runDaemonCommand(argv: readonly string[]): Promise<void> {
   }
 }
 
-async function runStudioCommand(argv: readonly string[]): Promise<void> {
+async function resolveRunningStudioUrl(port: number): Promise<string | null> {
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const health = await fetchJsonWithTimeout(
+      `${baseUrl}/api/health`,
+      { method: "GET", headers: { Accept: "application/json" } },
+      CLI_HTTP_TIMEOUT_MS,
+    );
+    if (
+      health.status !== 200 ||
+      health.body === null ||
+      typeof health.body !== "object"
+    ) {
+      return null;
+    }
+    const obj = health.body as { ok?: unknown; name?: unknown };
+    if (
+      obj.ok !== true ||
+      (obj.name !== "tokenmove-daemon" && obj.name !== "tokenmove-studio")
+    ) {
+      return null;
+    }
+
+    try {
+      const status = await fetchJsonWithTimeout(
+        `${baseUrl}/api/status`,
+        { method: "GET", headers: { Accept: "application/json" } },
+        CLI_HTTP_TIMEOUT_MS,
+      );
+      if (
+        status.status === 200 &&
+        status.body !== null &&
+        typeof status.body === "object"
+      ) {
+        const activeBreakId = (status.body as { activeBreakId?: unknown })
+          .activeBreakId;
+        if (typeof activeBreakId === "string" && activeBreakId.length > 0) {
+          return `${baseUrl}/?breakId=${encodeURIComponent(activeBreakId)}`;
+        }
+      }
+    } catch {
+      // Fall back to baseUrl if /api/status is slow.
+    }
+    return baseUrl;
+  } catch {
+    return null;
+  }
+}
+
+async function runStudioCommand(
+  argv: readonly string[],
+  options: { defaultOpen?: boolean } = {},
+): Promise<void> {
   const homeDir = resolveTokenMoveHome();
   let port = loadConfig(homeDir).daemonPort;
-  let openBrowser = false;
+  let openBrowser = options.defaultOpen ?? false;
 
   for (let i = 1; i < argv.length; i += 1) {
     const arg = argv[i] ?? "";
@@ -507,6 +575,10 @@ async function runStudioCommand(argv: readonly string[]): Promise<void> {
     }
     if (arg === "--open") {
       openBrowser = true;
+      continue;
+    }
+    if (arg === "--no-open") {
+      openBrowser = false;
       continue;
     }
     if (matchesFlag(arg, "--port")) {
@@ -541,6 +613,16 @@ async function runStudioCommand(argv: readonly string[]): Promise<void> {
   } catch (error: unknown) {
     const err = error as NodeJS.ErrnoException;
     if (err?.code === "EADDRINUSE") {
+      const existingUrl = await resolveRunningStudioUrl(port);
+      if (existingUrl !== null) {
+        process.stdout.write(
+          `TokenMove Pose Studio is already running at ${existingUrl}\n`,
+        );
+        if (openBrowser) {
+          openUrlInBrowser(existingUrl);
+        }
+        return;
+      }
       process.stderr.write(
         `Error: Port ${port} on 127.0.0.1 is already in use.\n`,
       );
@@ -1319,7 +1401,7 @@ async function run(): Promise<void> {
     return;
   }
 
-  if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
+  if (argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
     printHelp();
     return;
   }
@@ -1327,6 +1409,11 @@ async function run(): Promise<void> {
   const command = argv[0];
 
   try {
+    if (command === undefined || command.startsWith("-")) {
+      await runStudioCommand(["studio", ...argv], { defaultOpen: true });
+      return;
+    }
+
     switch (command) {
       case "daemon":
         await runDaemonCommand(argv);

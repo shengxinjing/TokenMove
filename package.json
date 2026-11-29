@@ -1,6 +1,6 @@
 {
   "name": "tokenmove",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "type": "module",
   "description": "Burn tokens, move your body. Non-blocking developer movement reminders powered by AI token usage or active-time intervals, with 100% local MediaPipe Pose verification.",
   "author": "shengxinjing",
@@ -51,6 +51,7 @@
     "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
     "prepublishOnly": "npm run clean && npm run typecheck && npm test",
     "studio": "npm run build && node dist/src/cli.js studio --open",
+    "generate:voice": "npm run build && node scripts/generate-voice-pack.mjs",
     "daemon": "npm run build && node dist/src/cli.js daemon",
     "status": "npm run build && node dist/src/cli.js status",
     "move": "npm run build && node dist/src/cli.js move",
