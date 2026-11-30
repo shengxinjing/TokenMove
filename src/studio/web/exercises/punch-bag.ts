@@ -5,7 +5,7 @@ import {
   angle3D,
   aspectDistance,
   clamp,
-  isLandmarkVisibleInFrame,
+  getVisibility,
   isWorldLandmarkVisible,
   midpoint,
 } from "./pose-math.js";
@@ -16,73 +16,229 @@ import type {
   TrackerOutput,
 } from "./types.js";
 
-type PunchHand = "left" | "right";
+export type PunchHand = "left" | "right";
 type ActivePunchPhase = "awaiting-guard" | "ready" | "punching" | "retracting";
 
-const MIN_SHOULDER_SCALE = 0.04;
-const INITIAL_GUARD_HOLD_MS = 180;
-const STRIKE_DEBOUNCE_MS = 40;
-
-const GUARD_TOP_OFFSET = 0.82;
-const GUARD_BOTTOM_OFFSET = 0.62;
-const GUARD_DROP_OFFSET = 0.65;
-
-const WORLD_MIN_VISIBILITY = 0.4;
-const WORLD_MIN_SCALE = 0.18;
-const WORLD_RETRACT_MAX_FORWARD = 0.62;
-const WORLD_RETRACT_MAX_ELBOW_DEG = 124;
-const WORLD_RETRACT_WIDE_WRIST_OUT = 0.5;
-const WORLD_RETRACT_WIDE_MAX_FORWARD = 0.72;
-
-const BAG_AIM_MAX_X_RATIO = 0.85;
-const WORLD_STRIKE_FORWARD = 0.84;
-const WORLD_STRIKE_COMBO_ELBOW_DEG = 134;
-const WORLD_STRIKE_COMBO_FORWARD = 0.54;
-const WORLD_STRIKE_CROSS_ELBOW_DEG = 142;
-const WORLD_STRIKE_CROSS_MAX_WRIST_OUT = 0.46;
-
-const FALLBACK_RETRACT_WRIST_OUT = 0.48;
-const FALLBACK_STRIKE_MAX_WRIST_OUT = 0.38;
-const FALLBACK_STRIKE_MIN_ELBOW_DEG = 122;
-const FALLBACK_STRIKE_MIN_REACH = 0.68;
-
-interface ArmEvaluation {
-  readonly isRetracted: boolean;
-  readonly isExtendedStrike: boolean;
-  readonly ratio: number;
+export interface PunchBagBox {
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly halfW: number;
+  readonly halfH: number;
+  readonly hitHalfW: number;
+  readonly hitHalfH: number;
+  readonly retractHalfW: number;
+  readonly retractHalfH: number;
 }
 
-function angle2DAspect(
-  a: Pick<NormalizedLandmark, "x" | "y">,
-  b: Pick<NormalizedLandmark, "x" | "y">,
-  c: Pick<NormalizedLandmark, "x" | "y">,
-  safeAspect: number,
-): number | null {
-  const bax = (a.x - b.x) * safeAspect;
-  const bay = a.y - b.y;
-  const bcx = (c.x - b.x) * safeAspect;
-  const bcy = c.y - b.y;
+export interface PunchFistPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly source: "knuckles" | "wrist";
+}
 
-  const magBA = Math.hypot(bax, bay);
-  const magBC = Math.hypot(bcx, bcy);
-  if (
-    !Number.isFinite(magBA) ||
-    !Number.isFinite(magBC) ||
-    magBA < 1e-6 ||
-    magBC < 1e-6
-  ) {
-    return null;
+const MIN_SHOULDER_SCALE = 0.04;
+const SHOULDER_MIN_VISIBILITY = 0.35;
+const HAND_MIN_VISIBILITY = 0.28;
+const LOOSE_FRAME_MIN_X = -0.1;
+const LOOSE_FRAME_MAX_X = 1.1;
+const LOOSE_FRAME_MIN_Y = -0.06;
+const LOOSE_FRAME_MAX_Y = 1.1;
+
+const INITIAL_GUARD_HOLD_MS = 80;
+const STRIKE_DEBOUNCE_MS = 25;
+const PER_HAND_COOLDOWN_MS = 160;
+const COMBO_WINDOW_MS = 2800;
+
+const WORLD_MIN_VISIBILITY = 0.35;
+const WORLD_MIN_SCALE = 0.16;
+const WORLD_RETRACT_MAX_FORWARD = 0.48;
+const WORLD_RETRACT_DROP_DELTA = 0.15;
+const WORLD_STRIKE_FORWARD = 0.6;
+const WORLD_STRIKE_MIN_DELTA = 0.16;
+const WORLD_STRIKE_ELBOW_DEG = 124;
+const WORLD_STRIKE_ELBOW_FORWARD = 0.48;
+const WORLD_STRIKE_ELBOW_DELTA = 0.12;
+
+interface HandRuntimeState {
+  armed2D: boolean;
+  armed3D: boolean;
+  minRetractForward: number;
+  lastStrikeForward: number;
+  lastHitMode: 0 | 1 | 2;
+  strikeSinceMs: number | null;
+  cooldownUntilMs: number;
+}
+
+interface HandEvaluation {
+  readonly fist: PunchFistPoint | null;
+  readonly inGuardBand: boolean;
+  readonly insideHitBox: boolean;
+  readonly outsideRetractBox: boolean;
+  readonly forwardRatio: number | null;
+  readonly isStrike2D: boolean;
+  readonly isStrike3D: boolean;
+  readonly isStrike: boolean;
+  readonly strikeMode: 0 | 1 | 2;
+  readonly progress: number;
+}
+
+function isLooseInFrame(
+  lm: NormalizedLandmark | undefined,
+  minVisibility: number,
+): lm is NormalizedLandmark {
+  if (!lm) {
+    return false;
   }
-
-  const dot = bax * bcx + bay * bcy;
-  const cosTheta = clamp(dot / (magBA * magBC), -1, 1);
-  return (Math.acos(cosTheta) * 180) / Math.PI;
+  return (
+    getVisibility(lm) >= minVisibility &&
+    Number.isFinite(lm.x) &&
+    Number.isFinite(lm.y) &&
+    lm.x >= LOOSE_FRAME_MIN_X &&
+    lm.x <= LOOSE_FRAME_MAX_X &&
+    lm.y >= LOOSE_FRAME_MIN_Y &&
+    lm.y <= LOOSE_FRAME_MAX_Y
+  );
 }
 
 /**
- * Counts alternating left/right straight punches against a virtual punching bag.
- * Uses 3D world-landmark forward depth when available and falls back smoothly to
- * aspect-corrected 2D inward-cross + arm-extension geometry when 3D is absent.
+ * Shared normalized punching-bag geometry used by both collision detection
+ * and the Canvas overlay so the visual bag and hitbox match pixel-for-pixel
+ * across desktop webcams, portrait phones, and mirrored/unmirrored cameras.
+ */
+export function computePunchBagBox(
+  shoulderMid: { readonly x: number; readonly y: number },
+  scale: number,
+  aspectRatio: number,
+): PunchBagBox {
+  const safeAspect =
+    Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
+  const safeScale =
+    Number.isFinite(scale) && scale > 0 ? scale : 0.35;
+
+  const bagH = clamp(safeScale * 0.66, 0.26, 0.36);
+  const halfH = bagH / 2;
+  const visualWidthH = clamp(safeScale * 0.32, 0.12, 0.19);
+  const halfW = Math.min(0.11, visualWidthH / (2 * safeAspect));
+
+  const centerX = clamp(shoulderMid.x, 0.32, 0.68);
+  const centerY = clamp(
+    shoulderMid.y - bagH * 0.12,
+    0.16 + halfH,
+    0.8 - halfH,
+  );
+
+  // Hit padding matches the rendered boxing-glove contact halo.
+  const hitPadH = 0.028;
+  const hitPadW = Math.min(0.032, hitPadH / safeAspect);
+  // Retract padding adds hysteresis outside hitBox so edge jitter never double-counts.
+  const retractPadH = 0.05;
+  const retractPadW = Math.min(0.056, retractPadH / safeAspect);
+
+  return {
+    centerX,
+    centerY,
+    halfW,
+    halfH,
+    hitHalfW: halfW + hitPadW,
+    hitHalfH: halfH + hitPadH,
+    retractHalfW: halfW + retractPadW,
+    retractHalfH: halfH + retractPadH,
+  };
+}
+
+/**
+ * Resolves the fist/knuckle point for a hand. Prefers the midpoint of
+ * INDEX + PINKY when coherent with the wrist so hits register on the actual
+ * knuckles/glove instead of the wrist cuff, and falls back safely to WRIST
+ * if finger landmarks glitch or are occluded.
+ */
+export function resolvePunchFistPoint(
+  landmarks: readonly NormalizedLandmark[],
+  hand: PunchHand,
+  scale: number,
+  aspectRatio: number,
+): PunchFistPoint | null {
+  const safeAspect =
+    Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
+  const safeScale =
+    Number.isFinite(scale) && scale > 0 ? scale : 0.35;
+
+  const wrist =
+    landmarks[hand === "left" ? POSE_INDEX.LEFT_WRIST : POSE_INDEX.RIGHT_WRIST];
+  const index =
+    landmarks[hand === "left" ? POSE_INDEX.LEFT_INDEX : POSE_INDEX.RIGHT_INDEX];
+  const pinky =
+    landmarks[hand === "left" ? POSE_INDEX.LEFT_PINKY : POSE_INDEX.RIGHT_PINKY];
+
+  const wristOk = isLooseInFrame(wrist, HAND_MIN_VISIBILITY);
+  const indexOk = isLooseInFrame(index, HAND_MIN_VISIBILITY);
+  const pinkyOk = isLooseInFrame(pinky, HAND_MIN_VISIBILITY);
+
+  const maxKnuckleWristDist = clamp(safeScale * 0.48, 0.08, 0.24);
+  const maxFingerSpread = clamp(safeScale * 0.35, 0.06, 0.16);
+
+  if (indexOk && pinkyOk) {
+    const knuckle = midpoint(index, pinky);
+    const spread = aspectDistance(index, pinky, safeAspect);
+    if (spread <= maxFingerSpread) {
+      if (!wristOk) {
+        return { x: knuckle.x, y: knuckle.y, source: "knuckles" };
+      }
+      if (aspectDistance(knuckle, wrist, safeAspect) <= maxKnuckleWristDist) {
+        return { x: knuckle.x, y: knuckle.y, source: "knuckles" };
+      }
+    }
+  }
+
+  if (wristOk) {
+    const singleFinger = indexOk ? index : pinkyOk ? pinky : null;
+    if (
+      singleFinger &&
+      aspectDistance(singleFinger, wrist, safeAspect) <= maxKnuckleWristDist
+    ) {
+      return {
+        x: singleFinger.x * 0.65 + wrist.x * 0.35,
+        y: singleFinger.y * 0.65 + wrist.y * 0.35,
+        source: "knuckles",
+      };
+    }
+    return { x: wrist.x, y: wrist.y, source: "wrist" };
+  }
+
+  return null;
+}
+
+function isInsideBox(
+  point: { readonly x: number; readonly y: number },
+  centerX: number,
+  centerY: number,
+  halfW: number,
+  halfH: number,
+): boolean {
+  return (
+    Math.abs(point.x - centerX) <= halfW &&
+    Math.abs(point.y - centerY) <= halfH
+  );
+}
+
+function createHandRuntimeState(): HandRuntimeState {
+  return {
+    armed2D: false,
+    armed3D: false,
+    minRetractForward: 0,
+    lastStrikeForward: 0,
+    lastHitMode: 0,
+    strikeSinceMs: null,
+    cooldownUntilMs: 0,
+  };
+}
+
+/**
+ * Seated-friendly virtual punching bag tracker.
+ * - Requires only visible shoulders + at least one raised fist (elbows never required).
+ * - Uses shared WYSIWYG bag geometry so punching the rendered heavy bag in 2D always counts,
+ *   and also accepts straight-at-camera 3D depth jabs without having to straighten arms into a screen.
+ * - Supports free-hand combos with per-hand retract hysteresis and cooldown anti-cheat.
  */
 export class PunchBagTracker implements ExerciseTracker {
   readonly id = "punch-bag" as const;
@@ -90,11 +246,12 @@ export class PunchBagTracker implements ExerciseTracker {
   private phase: ActivePunchPhase = "awaiting-guard";
   private guardCalibrated = false;
   private guardSinceMs: number | null = null;
-  private targetHand: PunchHand = "left";
+  private suggestedHand: PunchHand = "left";
   private lastHitHand: PunchHand | null = null;
-  private leftArmed = false;
-  private rightArmed = false;
-  private strikeSinceMs: number | null = null;
+  private lastHitAtMs: number | null = null;
+  private combo = 0;
+  private leftState: HandRuntimeState = createHandRuntimeState();
+  private rightState: HandRuntimeState = createHandRuntimeState();
   private reps = 0;
   private lastTimestampMs: number | null = null;
 
@@ -102,11 +259,12 @@ export class PunchBagTracker implements ExerciseTracker {
     this.phase = "awaiting-guard";
     this.guardCalibrated = false;
     this.guardSinceMs = null;
-    this.targetHand = "left";
+    this.suggestedHand = "left";
     this.lastHitHand = null;
-    this.leftArmed = false;
-    this.rightArmed = false;
-    this.strikeSinceMs = null;
+    this.lastHitAtMs = null;
+    this.combo = 0;
+    this.leftState = createHandRuntimeState();
+    this.rightState = createHandRuntimeState();
     this.reps = 0;
     this.lastTimestampMs = null;
   }
@@ -129,350 +287,524 @@ export class PunchBagTracker implements ExerciseTracker {
 
     const leftShoulder = landmarks[POSE_INDEX.LEFT_SHOULDER];
     const rightShoulder = landmarks[POSE_INDEX.RIGHT_SHOULDER];
-    const leftElbow = landmarks[POSE_INDEX.LEFT_ELBOW];
-    const rightElbow = landmarks[POSE_INDEX.RIGHT_ELBOW];
-    const leftWrist = landmarks[POSE_INDEX.LEFT_WRIST];
-    const rightWrist = landmarks[POSE_INDEX.RIGHT_WRIST];
-
     const safeAspect =
       Number.isFinite(frame.aspectRatio) && frame.aspectRatio > 0
         ? frame.aspectRatio
         : 1;
 
     const shouldersOk =
-      isLandmarkVisibleInFrame(leftShoulder, 0.55) &&
-      isLandmarkVisibleInFrame(rightShoulder, 0.55);
-    const elbowsOk =
-      isLandmarkVisibleInFrame(leftElbow, 0.35) &&
-      isLandmarkVisibleInFrame(rightElbow, 0.35);
-    const scale =
-      leftShoulder && rightShoulder
-        ? aspectDistance(leftShoulder, rightShoulder, safeAspect)
-        : 0;
+      isLooseInFrame(leftShoulder, SHOULDER_MIN_VISIBILITY) &&
+      isLooseInFrame(rightShoulder, SHOULDER_MIN_VISIBILITY);
 
-    if (!shouldersOk || !elbowsOk || scale < MIN_SHOULDER_SCALE) {
+    if (!shouldersOk || !leftShoulder || !rightShoulder) {
+      this.onGateFailure();
+      return this.makeOutput("framing", "frame-shoulders", 0, false, {});
+    }
+
+    const scale = aspectDistance(leftShoulder, rightShoulder, safeAspect);
+    if (!Number.isFinite(scale) || scale < MIN_SHOULDER_SCALE) {
       this.onGateFailure();
       return this.makeOutput("framing", "frame-shoulders", 0, false, { scale });
     }
 
-    const wristsOk =
-      isLandmarkVisibleInFrame(leftWrist, 0.4) &&
-      isLandmarkVisibleInFrame(rightWrist, 0.4);
-    if (!wristsOk) {
-      this.onGateFailure();
-      return this.makeOutput("framing", "frame-wrists", 0, false, { scale });
-    }
-
     const shoulderMid = midpoint(leftShoulder, rightShoulder);
-    const leftSign = Math.sign(leftShoulder.x - shoulderMid.x) || -1;
-    const rightSign = Math.sign(rightShoulder.x - shoulderMid.x) || 1;
+    const bag = computePunchBagBox(shoulderMid, scale, safeAspect);
 
-    const guardTop = shoulderMid.y - GUARD_TOP_OFFSET * scale;
-    const guardBottom = shoulderMid.y + GUARD_BOTTOM_OFFSET * scale;
-    const guardDropY = shoulderMid.y + GUARD_DROP_OFFSET * scale;
+    const leftFist = resolvePunchFistPoint(landmarks, "left", scale, safeAspect);
+    const rightFist = resolvePunchFistPoint(
+      landmarks,
+      "right",
+      scale,
+      safeAspect,
+    );
 
-    if (leftWrist.y > guardDropY && rightWrist.y > guardDropY) {
+    if (!leftFist && !rightFist) {
       this.onGateFailure();
-      return this.makeOutput("framing", "punch-guard-up", 0, false, {
-        targetHand: this.targetHand === "left" ? -1 : 1,
-        lastHitHand:
-          this.lastHitHand === "left" ? -1 : this.lastHitHand === "right" ? 1 : 0,
-        punchProgress: 0,
-        leftRatio: 0,
-        rightRatio: 0,
-        armed: this.isTargetArmed() ? 1 : 0,
-        wrongHand: 0,
-        calibrationProgress: this.guardCalibrated ? 1 : 0,
+      return this.makeOutput("framing", "frame-wrists", 0, false, {
         scale,
+        bagCenterX: bag.centerX,
+        bagCenterY: bag.centerY,
       });
     }
 
-    const worldLandmarks = frame.worldLandmarks;
-    const wLS = worldLandmarks?.[POSE_INDEX.LEFT_SHOULDER];
-    const wRS = worldLandmarks?.[POSE_INDEX.RIGHT_SHOULDER];
-    const worldShouldersOk =
-      isWorldLandmarkVisible(wLS, WORLD_MIN_VISIBILITY) &&
-      isWorldLandmarkVisible(wRS, WORLD_MIN_VISIBILITY);
-    const worldScale = worldShouldersOk
-      ? Math.max(
-          WORLD_MIN_SCALE,
-          Math.hypot(wLS.x - wRS.x, wLS.y - wRS.y, wLS.z - wRS.z),
-        )
-      : 0;
+    const guardTop = bag.centerY - bag.halfH - Math.max(0.22, scale * 0.65);
+    const guardDropY = Math.min(
+      1.02,
+      Math.max(shoulderMid.y + scale * 0.95, bag.centerY + bag.halfH + 0.16),
+    );
 
-    const leftArm = this.evaluateArm({
-      shoulder: leftShoulder,
-      elbow: leftElbow,
-      wrist: leftWrist,
-      sideSign: leftSign,
-      shoulderMid,
+    const leftInBand =
+      leftFist !== null && leftFist.y >= guardTop && leftFist.y <= guardDropY;
+    const rightInBand =
+      rightFist !== null &&
+      rightFist.y >= guardTop &&
+      rightFist.y <= guardDropY;
+
+    if (!leftInBand && !rightInBand) {
+      this.onGateFailure();
+      this.leftState.armed2D = false;
+      this.leftState.armed3D = false;
+      this.rightState.armed2D = false;
+      this.rightState.armed3D = false;
+      return this.makeOutput("framing", "punch-guard-up", 0, false, {
+        scale,
+        bagCenterX: bag.centerX,
+        bagCenterY: bag.centerY,
+      });
+    }
+
+    // Optional 3D world landmarks for straight-at-camera depth jabs.
+    const world = frame.worldLandmarks;
+    const wLeftShoulder = world?.[POSE_INDEX.LEFT_SHOULDER];
+    const wRightShoulder = world?.[POSE_INDEX.RIGHT_SHOULDER];
+    let worldScale = 0;
+    if (
+      isWorldLandmarkVisible(wLeftShoulder, WORLD_MIN_VISIBILITY) &&
+      isWorldLandmarkVisible(wRightShoulder, WORLD_MIN_VISIBILITY)
+    ) {
+      const dist = Math.hypot(
+        wLeftShoulder.x - wRightShoulder.x,
+        wLeftShoulder.y - wRightShoulder.y,
+        wLeftShoulder.z - wRightShoulder.z,
+      );
+      if (Number.isFinite(dist) && dist >= WORLD_MIN_SCALE) {
+        worldScale = dist;
+      }
+    }
+
+    const leftEval = this.evaluateAndUpdateHand({
+      hand: "left",
+      state: this.leftState,
+      fist: leftFist,
+      inGuardBand: leftInBand,
+      bag,
       scale,
       safeAspect,
-      guardTop,
-      guardBottom,
-      wShoulder: worldShouldersOk ? wLS : undefined,
-      wElbow: worldLandmarks?.[POSE_INDEX.LEFT_ELBOW],
-      wWrist: worldLandmarks?.[POSE_INDEX.LEFT_WRIST],
+      t,
+      wShoulder: worldScale > 0 ? wLeftShoulder : undefined,
+      wElbow: world?.[POSE_INDEX.LEFT_ELBOW],
+      wWrist: world?.[POSE_INDEX.LEFT_WRIST],
       worldScale,
     });
 
-    const rightArm = this.evaluateArm({
-      shoulder: rightShoulder,
-      elbow: rightElbow,
-      wrist: rightWrist,
-      sideSign: rightSign,
-      shoulderMid,
+    const rightEval = this.evaluateAndUpdateHand({
+      hand: "right",
+      state: this.rightState,
+      fist: rightFist,
+      inGuardBand: rightInBand,
+      bag,
       scale,
       safeAspect,
-      guardTop,
-      guardBottom,
-      wShoulder: worldShouldersOk ? wRS : undefined,
-      wElbow: worldLandmarks?.[POSE_INDEX.RIGHT_ELBOW],
-      wWrist: worldLandmarks?.[POSE_INDEX.RIGHT_WRIST],
+      t,
+      wShoulder: worldScale > 0 ? wRightShoulder : undefined,
+      wElbow: world?.[POSE_INDEX.RIGHT_ELBOW],
+      wWrist: world?.[POSE_INDEX.RIGHT_WRIST],
       worldScale,
     });
 
+    const leftReady =
+      leftEval.inGuardBand &&
+      (this.leftState.armed2D || this.leftState.armed3D);
+    const rightReady =
+      rightEval.inGuardBand &&
+      (this.rightState.armed2D || this.rightState.armed3D);
+
+    // Quick initial guard activation (at least one raised fist for 80ms).
     if (!this.guardCalibrated) {
-      const bothInGuardBand =
-        leftWrist.y >= guardTop &&
-        leftWrist.y <= guardBottom &&
-        rightWrist.y >= guardTop &&
-        rightWrist.y <= guardBottom;
-      const oneRetracted = leftArm.isRetracted || rightArm.isRetracted;
-
-      if (bothInGuardBand && oneRetracted) {
-        if (this.guardSinceMs === null) {
-          this.guardSinceMs = t;
-        }
-        if (t - this.guardSinceMs >= INITIAL_GUARD_HOLD_MS) {
-          this.guardCalibrated = true;
-          this.guardSinceMs = null;
-          this.targetHand = "left";
-          this.leftArmed = leftArm.isRetracted;
-          this.rightArmed = rightArm.isRetracted;
-          this.phase = this.leftArmed ? "ready" : "retracting";
-        }
-      } else {
-        this.guardSinceMs = null;
+      this.phase = "awaiting-guard";
+      if (this.guardSinceMs === null) {
+        this.guardSinceMs = t;
       }
+      const holdMs = Math.max(0, t - this.guardSinceMs);
+      const calibrationProgress = clamp(holdMs / INITIAL_GUARD_HOLD_MS, 0, 1);
 
-      if (!this.guardCalibrated) {
-        const calibrationProgress =
-          this.guardSinceMs !== null
-            ? clamp((t - this.guardSinceMs) / INITIAL_GUARD_HOLD_MS, 0, 1)
-            : 0;
-        return this.makeOutput("awaiting-guard", "punch-ready", 0, true, {
-          targetHand: -1,
-          lastHitHand: 0,
-          punchProgress: 0,
-          leftRatio: leftArm.ratio,
-          rightRatio: rightArm.ratio,
-          armed: 0,
-          wrongHand: 0,
+      if (holdMs < INITIAL_GUARD_HOLD_MS) {
+        return this.makeOutput(
+          "awaiting-guard",
+          "punch-ready",
           calibrationProgress,
-          scale,
-        });
+          true,
+          {
+            calibrationProgress,
+            targetHand: this.suggestedHand === "left" ? -1 : 1,
+            lastHitHand: 0,
+            leftArmed: leftReady ? 1 : 0,
+            rightArmed: rightReady ? 1 : 0,
+            armed: leftReady || rightReady ? 1 : 0,
+            wrongHand: 0,
+            combo: this.combo,
+            punchProgress: 0,
+            scale,
+            bagCenterX: bag.centerX,
+            bagCenterY: bag.centerY,
+            bagHalfW: bag.halfW,
+            bagHalfH: bag.halfH,
+          },
+        );
       }
+
+      this.guardCalibrated = true;
+      this.guardSinceMs = null;
+      this.phase = leftReady || rightReady ? "ready" : "retracting";
     }
 
-    if (leftArm.isRetracted) {
-      this.leftArmed = true;
-    }
-    if (rightArm.isRetracted) {
-      this.rightArmed = true;
+    // Expire combo counter cleanly after inactivity.
+    if (
+      this.lastHitAtMs !== null &&
+      t - this.lastHitAtMs > COMBO_WINDOW_MS
+    ) {
+      this.combo = 0;
     }
 
-    const targetArm = this.targetHand === "left" ? leftArm : rightArm;
-    const otherHand: PunchHand = this.targetHand === "left" ? "right" : "left";
-    const otherArm = otherHand === "left" ? leftArm : rightArm;
-    const targetArmed = this.isTargetArmed();
-    const otherArmed = otherHand === "left" ? this.leftArmed : this.rightArmed;
+    // Evaluate per-hand strike onset & debounce; either armed hand can score!
+    const leftTriggered = this.updateStrikeDebounce(
+      this.leftState,
+      leftEval,
+      t,
+    );
+    const rightTriggered = this.updateStrikeDebounce(
+      this.rightState,
+      rightEval,
+      t,
+    );
+
+    let hitHand: PunchHand | null = null;
+    let hitMode: 0 | 1 | 2 = 0;
+    if (leftTriggered && rightTriggered) {
+      hitHand =
+        leftEval.progress === rightEval.progress
+          ? this.suggestedHand
+          : leftEval.progress > rightEval.progress
+            ? "left"
+            : "right";
+      hitMode =
+        hitHand === "left" ? leftEval.strikeMode : rightEval.strikeMode;
+    } else if (leftTriggered) {
+      hitHand = "left";
+      hitMode = leftEval.strikeMode;
+    } else if (rightTriggered) {
+      hitHand = "right";
+      hitMode = rightEval.strikeMode;
+    }
 
     let repCompleted = false;
+    if (hitHand !== null) {
+      const hitState = hitHand === "left" ? this.leftState : this.rightState;
+      const hitEval = hitHand === "left" ? leftEval : rightEval;
 
-    if (!targetArmed) {
-      this.strikeSinceMs = null;
-      this.phase = "retracting";
-    } else if (targetArm.isExtendedStrike) {
-      if (this.strikeSinceMs === null) {
-        this.strikeSinceMs = t;
-      }
-      if (t - this.strikeSinceMs >= STRIKE_DEBOUNCE_MS) {
-        this.reps += 1;
-        repCompleted = true;
-        this.lastHitHand = this.targetHand;
-        if (this.targetHand === "left") {
-          this.leftArmed = false;
-        } else {
-          this.rightArmed = false;
-        }
-        this.strikeSinceMs = null;
-        this.targetHand = this.targetHand === "left" ? "right" : "left";
-        this.phase = this.isTargetArmed() ? "ready" : "retracting";
-      } else {
-        this.phase = "punching";
-      }
-    } else {
-      this.strikeSinceMs = null;
-      this.phase = targetArm.ratio >= 0.45 ? "punching" : "ready";
+      this.reps += 1;
+      repCompleted = true;
+      this.lastHitHand = hitHand;
+      this.suggestedHand = hitHand === "left" ? "right" : "left";
+      this.combo =
+        this.lastHitAtMs !== null && t - this.lastHitAtMs <= COMBO_WINDOW_MS
+          ? this.combo + 1
+          : 1;
+      this.lastHitAtMs = t;
+
+      hitState.armed2D = false;
+      hitState.armed3D = false;
+      hitState.lastHitMode = hitMode;
+      hitState.strikeSinceMs = null;
+      hitState.cooldownUntilMs = t + PER_HAND_COOLDOWN_MS;
+      hitState.lastStrikeForward = hitEval.forwardRatio ?? 0;
     }
 
-    const currentTargetArm = this.targetHand === "left" ? leftArm : rightArm;
-    const wrongHand =
-      !repCompleted &&
-      !targetArm.isExtendedStrike &&
-      otherArm.isExtendedStrike &&
-      (otherHand !== this.lastHitHand || otherArmed);
+    const leftArmedAfter =
+      leftEval.inGuardBand &&
+      (this.leftState.armed2D || this.leftState.armed3D);
+    const rightArmedAfter =
+      rightEval.inGuardBand &&
+      (this.rightState.armed2D || this.rightState.armed3D);
+    const anyArmedAfter = leftArmedAfter || rightArmedAfter;
 
     const punchProgress = repCompleted
       ? 1
-      : this.phase === "retracting"
-        ? 0
-        : clamp(currentTargetArm.ratio, 0, 1);
+      : Math.max(
+          leftArmedAfter ? leftEval.progress : 0,
+          rightArmedAfter ? rightEval.progress : 0,
+        );
 
-    const guidance: GuidanceCode = wrongHand
-      ? "punch-wrong-hand"
-      : this.phase === "retracting"
-        ? "punch-retract"
-        : this.targetHand === "left"
-          ? "punch-left"
-          : "punch-right";
+    let guidance: GuidanceCode;
+    if (repCompleted) {
+      this.phase = "punching";
+      guidance = this.suggestedHand === "left" ? "punch-left" : "punch-right";
+    } else if (!anyArmedAfter) {
+      this.phase = "retracting";
+      guidance = "punch-retract";
+    } else if (
+      this.leftState.strikeSinceMs !== null ||
+      this.rightState.strikeSinceMs !== null ||
+      punchProgress >= 0.5
+    ) {
+      this.phase = "punching";
+      guidance = this.suggestedHand === "left" ? "punch-left" : "punch-right";
+    } else {
+      this.phase = "ready";
+      guidance = this.suggestedHand === "left" ? "punch-left" : "punch-right";
+    }
 
     return this.makeOutput(
       this.phase,
       guidance,
-      punchProgress,
+      clamp(punchProgress, 0, 1),
       true,
       {
-        targetHand: this.targetHand === "left" ? -1 : 1,
+        punchProgress: clamp(punchProgress, 0, 1),
+        leftRatio: leftEval.progress,
+        rightRatio: rightEval.progress,
+        targetHand: this.suggestedHand === "left" ? -1 : 1,
         lastHitHand:
-          this.lastHitHand === "left" ? -1 : this.lastHitHand === "right" ? 1 : 0,
-        punchProgress,
-        leftRatio: leftArm.ratio,
-        rightRatio: rightArm.ratio,
-        armed: this.isTargetArmed() ? 1 : 0,
-        wrongHand: wrongHand ? 1 : 0,
+          this.lastHitHand === null ? 0 : this.lastHitHand === "left" ? -1 : 1,
+        leftArmed: leftArmedAfter ? 1 : 0,
+        rightArmed: rightArmedAfter ? 1 : 0,
+        armed: anyArmedAfter ? 1 : 0,
+        wrongHand: 0,
+        combo: this.combo,
+        hitMode,
         calibrationProgress: 1,
         scale,
+        bagCenterX: bag.centerX,
+        bagCenterY: bag.centerY,
+        bagHalfW: bag.halfW,
+        bagHalfH: bag.halfH,
       },
       repCompleted,
     );
   }
 
-  private evaluateArm(input: {
-    shoulder: NormalizedLandmark;
-    elbow: NormalizedLandmark;
-    wrist: NormalizedLandmark;
-    sideSign: number;
-    shoulderMid: { x: number; y: number };
+  private evaluateAndUpdateHand(input: {
+    hand: PunchHand;
+    state: HandRuntimeState;
+    fist: PunchFistPoint | null;
+    inGuardBand: boolean;
+    bag: PunchBagBox;
     scale: number;
     safeAspect: number;
-    guardTop: number;
-    guardBottom: number;
+    t: number;
     wShoulder: Landmark | undefined;
     wElbow: Landmark | undefined;
     wWrist: Landmark | undefined;
     worldScale: number;
-  }): ArmEvaluation {
+  }): HandEvaluation {
     const {
-      shoulder,
-      elbow,
-      wrist,
-      sideSign,
-      shoulderMid,
+      state,
+      fist,
+      inGuardBand,
+      bag,
       scale,
       safeAspect,
-      guardTop,
-      guardBottom,
+      t,
       wShoulder,
       wElbow,
       wWrist,
       worldScale,
     } = input;
 
-    const wristOut =
-      ((wrist.x - shoulderMid.x) * sideSign * safeAspect) / scale;
-    const inGuardBand = wrist.y >= guardTop && wrist.y <= guardBottom;
-    const isAimedAtBag =
-      Math.abs((wrist.x - shoulderMid.x) * safeAspect) / scale <=
-        BAG_AIM_MAX_X_RATIO && inGuardBand;
+    if (!fist || !inGuardBand) {
+      state.armed2D = false;
+      state.armed3D = false;
+      state.strikeSinceMs = null;
+      return {
+        fist,
+        inGuardBand: false,
+        insideHitBox: false,
+        outsideRetractBox: false,
+        forwardRatio: null,
+        isStrike2D: false,
+        isStrike3D: false,
+        isStrike: false,
+        strikeMode: 0,
+        progress: 0,
+      };
+    }
 
+    const insideHitBox = isInsideBox(
+      fist,
+      bag.centerX,
+      bag.centerY,
+      bag.hitHalfW,
+      bag.hitHalfH,
+    );
+    const outsideRetractBox = !isInsideBox(
+      fist,
+      bag.centerX,
+      bag.centerY,
+      bag.retractHalfW,
+      bag.retractHalfH,
+    );
+
+    const cooldownActive = t < state.cooldownUntilMs;
+
+    // Optional 3D depth evaluation (elbow is optional bonus, never required).
+    let forwardRatio: number | null = null;
+    let elbowAngle: number | null = null;
+    let worldRetracted = true;
     if (
       wShoulder &&
       worldScale > 0 &&
-      isWorldLandmarkVisible(wElbow, WORLD_MIN_VISIBILITY) &&
       isWorldLandmarkVisible(wWrist, WORLD_MIN_VISIBILITY)
     ) {
-      const forwardRatio = (wShoulder.z - wWrist.z) / worldScale;
-      const elbowAngle = angle3D(wShoulder, wElbow, wWrist);
+      forwardRatio = (wShoulder.z - wWrist.z) / worldScale;
+      if (isWorldLandmarkVisible(wElbow, WORLD_MIN_VISIBILITY)) {
+        elbowAngle = angle3D(wShoulder, wElbow, wWrist);
+      }
 
-      const isRetracted =
-        (forwardRatio <= WORLD_RETRACT_MAX_FORWARD &&
-          (elbowAngle === null || elbowAngle <= WORLD_RETRACT_MAX_ELBOW_DEG)) ||
-        (wristOut >= WORLD_RETRACT_WIDE_WRIST_OUT &&
-          forwardRatio <= WORLD_RETRACT_WIDE_MAX_FORWARD);
+      worldRetracted =
+        forwardRatio <= WORLD_RETRACT_MAX_FORWARD ||
+        (state.lastStrikeForward > 0 &&
+          forwardRatio <= state.lastStrikeForward - WORLD_RETRACT_DROP_DELTA);
 
-      const isExtendedStrike =
-        isAimedAtBag &&
-        (forwardRatio >= WORLD_STRIKE_FORWARD ||
-          (elbowAngle !== null &&
-            elbowAngle >= WORLD_STRIKE_COMBO_ELBOW_DEG &&
-            forwardRatio >= WORLD_STRIKE_COMBO_FORWARD) ||
-          (elbowAngle !== null &&
-            elbowAngle >= WORLD_STRIKE_CROSS_ELBOW_DEG &&
-            wristOut <= WORLD_STRIKE_CROSS_MAX_WRIST_OUT));
-
-      const forwardProg = forwardRatio / WORLD_STRIKE_FORWARD;
-      const comboProg =
-        elbowAngle !== null && forwardRatio >= WORLD_STRIKE_COMBO_FORWARD
-          ? Math.min(
-              forwardRatio / WORLD_STRIKE_COMBO_FORWARD,
-              (elbowAngle - 90) / (WORLD_STRIKE_COMBO_ELBOW_DEG - 90),
-            )
-          : 0;
-      const crossProg =
-        elbowAngle !== null && wristOut <= WORLD_STRIKE_CROSS_MAX_WRIST_OUT
-          ? (elbowAngle - 90) / (WORLD_STRIKE_CROSS_ELBOW_DEG - 90)
-          : 0;
-
-      const ratio = isAimedAtBag
-        ? clamp(Math.max(forwardProg, comboProg, crossProg, 0), 0, 1.35)
-        : clamp(forwardProg * 0.5, 0, 0.65);
-
-      return { isRetracted, isExtendedStrike, ratio };
+      if (!cooldownActive && worldRetracted) {
+        if (!state.armed3D) {
+          state.armed3D = true;
+          state.minRetractForward = forwardRatio;
+        } else {
+          state.minRetractForward = Math.min(
+            state.minRetractForward,
+            forwardRatio,
+          );
+        }
+      }
+    } else {
+      state.armed3D = false;
     }
 
-    const elbowAngle2D = angle2DAspect(shoulder, elbow, wrist, safeAspect);
-    const reach2D = aspectDistance(wrist, shoulder, safeAspect) / scale;
+    // 2D re-arm: pulling fist outside the retract halo arms 2D hits.
+    // After a 3D straight-at-camera jab (lastHitMode === 2), also require pulling
+    // back in Z before re-arming so holding an arm straight forward stays retracting.
+    if (
+      !cooldownActive &&
+      outsideRetractBox &&
+      (state.lastHitMode !== 2 || worldRetracted)
+    ) {
+      state.armed2D = true;
+      if (state.lastHitMode === 2 && worldRetracted) {
+        state.lastHitMode = 0;
+      }
+    }
 
-    const isRetracted = wristOut >= FALLBACK_RETRACT_WRIST_OUT && inGuardBand;
-    const isExtendedStrike =
-      wristOut <= FALLBACK_STRIKE_MAX_WRIST_OUT &&
-      inGuardBand &&
-      ((elbowAngle2D !== null &&
-        elbowAngle2D >= FALLBACK_STRIKE_MIN_ELBOW_DEG) ||
-        reach2D >= FALLBACK_STRIKE_MIN_REACH);
+    const isStrike2D = !cooldownActive && state.armed2D && insideHitBox;
 
-    const inwardProg =
-      (0.55 - wristOut) / (0.55 - FALLBACK_STRIKE_MAX_WRIST_OUT);
-    const ratio = inGuardBand
-      ? clamp(Math.max(inwardProg, isExtendedStrike ? 1 : 0), 0, 1.35)
-      : 0;
+    // 3D straight-at-camera jab zone (allows punching straight forward even slightly beside bag center).
+    const aimHalfW = Math.max(
+      bag.hitHalfW * 1.9,
+      (scale * 0.72) / safeAspect,
+    );
+    const aimHalfH = bag.hitHalfH + 0.1;
+    const inAimZone3D = isInsideBox(
+      fist,
+      bag.centerX,
+      bag.centerY,
+      aimHalfW,
+      aimHalfH,
+    );
 
-    return { isRetracted, isExtendedStrike, ratio };
+    let isStrike3D = false;
+    let progress3D = 0;
+    if (forwardRatio !== null && state.armed3D && inAimZone3D) {
+      const delta = forwardRatio - state.minRetractForward;
+      const depthStrike =
+        forwardRatio >= WORLD_STRIKE_FORWARD &&
+        delta >= WORLD_STRIKE_MIN_DELTA;
+      const elbowBonusStrike =
+        elbowAngle !== null &&
+        elbowAngle >= WORLD_STRIKE_ELBOW_DEG &&
+        forwardRatio >= WORLD_STRIKE_ELBOW_FORWARD &&
+        delta >= WORLD_STRIKE_ELBOW_DELTA;
+
+      isStrike3D = !cooldownActive && (depthStrike || elbowBonusStrike);
+      progress3D = clamp(
+        Math.min(
+          forwardRatio / WORLD_STRIKE_FORWARD,
+          delta / WORLD_STRIKE_MIN_DELTA,
+        ),
+        0,
+        1,
+      );
+    }
+
+    // Smooth 2D proximity progress: stays <= 0.35 in resting guard outside retractBox,
+    // then ramps 0.45..0.95 as the fist lunges through the retract halo into hitBox.
+    const dxOutsideHit = Math.max(
+      0,
+      (Math.abs(fist.x - bag.centerX) - bag.hitHalfW) * safeAspect,
+    );
+    const dyOutsideHit = Math.max(
+      0,
+      Math.abs(fist.y - bag.centerY) - bag.hitHalfH,
+    );
+    const distToHitBox = Math.hypot(dxOutsideHit, dyOutsideHit);
+    let progress2D = 0;
+    if (state.armed2D) {
+      if (insideHitBox) {
+        progress2D = 1;
+      } else if (!outsideRetractBox) {
+        const haloSpan = Math.max(0.015, bag.retractHalfH - bag.hitHalfH);
+        const insideHaloFrac = clamp(1 - distToHitBox / haloSpan, 0, 1);
+        progress2D = 0.45 + insideHaloFrac * 0.5;
+      } else {
+        const dxOutsideRetract = Math.max(
+          0,
+          (Math.abs(fist.x - bag.centerX) - bag.retractHalfW) * safeAspect,
+        );
+        const dyOutsideRetract = Math.max(
+          0,
+          Math.abs(fist.y - bag.centerY) - bag.retractHalfH,
+        );
+        const distToRetract = Math.hypot(dxOutsideRetract, dyOutsideRetract);
+        const guardApproachRange = Math.max(0.14, scale * 0.4);
+        progress2D = clamp(1 - distToRetract / guardApproachRange, 0, 1) * 0.35;
+      }
+    }
+
+    const isStrike = isStrike2D || isStrike3D;
+    const strikeMode: 0 | 1 | 2 = isStrike2D ? 1 : isStrike3D ? 2 : 0;
+    const progress = isStrike ? 1 : Math.max(progress2D, progress3D);
+
+    return {
+      fist,
+      inGuardBand: true,
+      insideHitBox,
+      outsideRetractBox,
+      forwardRatio,
+      isStrike2D,
+      isStrike3D,
+      isStrike,
+      strikeMode,
+      progress,
+    };
   }
 
-  private isTargetArmed(): boolean {
-    return this.targetHand === "left" ? this.leftArmed : this.rightArmed;
+  private updateStrikeDebounce(
+    state: HandRuntimeState,
+    evaluation: HandEvaluation,
+    t: number,
+  ): boolean {
+    if (!evaluation.isStrike) {
+      state.strikeSinceMs = null;
+      return false;
+    }
+    if (state.strikeSinceMs === null) {
+      state.strikeSinceMs = t;
+      return false;
+    }
+    return t - state.strikeSinceMs >= STRIKE_DEBOUNCE_MS;
   }
 
   private onGateFailure(): void {
     this.guardSinceMs = null;
-    this.strikeSinceMs = null;
+    this.leftState.strikeSinceMs = null;
+    this.rightState.strikeSinceMs = null;
     if (!this.guardCalibrated) {
       this.phase = "awaiting-guard";
     } else if (this.phase === "punching") {
-      this.phase = this.isTargetArmed() ? "ready" : "retracting";
+      const anyArmed =
+        this.leftState.armed2D ||
+        this.leftState.armed3D ||
+        this.rightState.armed2D ||
+        this.rightState.armed3D;
+      this.phase = anyArmed ? "ready" : "retracting";
     }
   }
 

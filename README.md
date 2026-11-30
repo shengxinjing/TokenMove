@@ -208,14 +208,14 @@ All 8 exercises use hysteresis-based rep counting with live visual guides and wo
 
 | Group | Exercise | Target | Est. Time | Framing & Notes |
 |---|---|---|---|---|
-| Desk Warm-Up | **Neck Letter "米"** | 3 reps | ~40s | Seated neck mobility; trace the 8-direction strokes of "米" with your chin following the live highlighted guide, returning to center after each rep. |
-| Desk Warm-Up | **Shoulder Shrug** | 10 reps | ~30s | Zero chair movement; sit or stand with face and shoulders visible, arms relaxed. Shrug shoulders toward ears and lower slowly. |
-| Desk Warm-Up | **Seated Side Bend** | 8 reps | ~40s | Seated oblique stretch; raise the outer arm overhead and gently bend to the prompted side, alternating left and right. |
-| Desk Warm-Up | **Neck Side Tilt** | 10 reps | ~35s | Gentle neck side stretch; keep shoulders level and tilt ear gently toward the prompted side, alternating left and right. |
-| Desk Warm-Up | **Overhead Reach** | 8 reps | ~30s | Zero chair movement; sit or stand with shoulders, elbows, and wrists visible. Raise wrists past ear/head line and hold ~1s. |
+| Desk Warm-Up | **Neck Letter "米"** | 10 reps | ~90s | Seated neck mobility; trace the 8-direction strokes of "米" with your chin following the live highlighted guide, returning to center after each rep. |
+| Desk Warm-Up | **Shoulder Shrug** | 20 reps | ~55s | Zero chair movement; sit or stand with face and shoulders visible, arms relaxed. Shrug shoulders toward ears and lower slowly. |
+| Desk Warm-Up | **Seated Side Bend** | 20 reps | ~80s | Seated oblique stretch; raise the outer arm overhead and gently bend to the prompted side, alternating left and right. |
+| Desk Warm-Up | **Neck Side Tilt** | 20 reps | ~65s | Gentle neck side stretch; keep shoulders level and tilt ear gently toward the prompted side, alternating left and right. |
+| Desk Warm-Up | **Overhead Reach** | 20 reps | ~65s | Zero chair movement; sit or stand with shoulders, elbows, and wrists visible. Raise wrists past ear/head line and hold ~1s. |
 | Desk Warm-Up | **W-Shape Chest Open** | 20 reps | ~50s | Desk posture opener; start with hands and elbows together at chest height, open arms wide into a W shape squeezing shoulder blades, then close. |
-| Active | **Virtual Punching Bag** | 16 punches | ~35s | Interactive boxing stress relief; raise your fists to chest guard and throw alternating left/right straight punches at the swinging virtual heavy bag with sparks and punch audio. |
-| Active | **Squats** | 10 reps | ~45s | Step back ~1-1.5m so shoulders, hips, and knees are visible (ankles not required); includes live hip-depth guide line. |
+| Active | **Virtual Punching Bag** | 20 punches | ~40s | Seated-friendly interactive boxing; raise one or both fists (elbows not required) and strike the hanging virtual bag freely with either hand, or throw straight jabs at the camera, with physics swing, sparks, and punch audio. |
+| Active | **Squats** | 20 reps | ~75s | Step back ~1-1.5m so shoulders, hips, and knees are visible (ankles not required); includes live hip-depth guide line. |
 
 ---
 

@@ -39,25 +39,25 @@ export const VOICE_CLIP_DEFINITIONS: readonly VoiceClipDefinition[] = [
   {
     id: "start-overhead-reach",
     filename: "start-overhead-reach.mp3",
-    text: "开始桌面举手伸展。双手举过头顶停一秒再放下，共八次，来吧！",
+    text: "开始桌面举手伸展。双手举过头顶停一秒再放下，共二十次，来吧！",
     context: START_CONTEXT,
   },
   {
     id: "start-squat",
     filename: "start-squat.mp3",
-    text: "开始深蹲。站远一点，屈髋下蹲再站直，共十次，加油！",
+    text: "开始深蹲。站远一点，屈髋下蹲再站直，共二十次，加油！",
     context: START_CONTEXT,
   },
   {
     id: "start-shoulder-shrug",
     filename: "start-shoulder-shrug.mp3",
-    text: "开始耸肩放松。双肩向耳朵方向耸起，再慢慢放下，共十次！",
+    text: "开始耸肩放松。双肩向耳朵方向耸起，再慢慢放下，共二十次！",
     context: START_CONTEXT,
   },
   {
     id: "start-neck-write",
     filename: "start-neck-write.mp3",
-    text: "开始下巴写米。先居中校准，跟着屏幕亮起的方向慢慢写，共三遍！",
+    text: "开始下巴写米。先居中校准，跟着屏幕亮起的方向慢慢写，共十遍！",
     context: START_CONTEXT,
   },
   {
@@ -69,19 +69,19 @@ export const VOICE_CLIP_DEFINITIONS: readonly VoiceClipDefinition[] = [
   {
     id: "start-side-bend",
     filename: "start-side-bend.mp3",
-    text: "开始坐姿侧腰伸展。举起手臂过头顶，跟着画面左右交替侧弯，共八次，慢慢拉！",
+    text: "开始坐姿侧腰伸展。举起手臂过头顶，跟着画面左右交替侧弯，共二十次，慢慢拉！",
     context: START_CONTEXT,
   },
   {
     id: "start-neck-tilt",
     filename: "start-neck-tilt.mp3",
-    text: "开始左右歪头拉伸。双肩放平，跟着提示轻轻向左右歪头，共十次，放松肩颈！",
+    text: "开始左右歪头拉伸。双肩放平，跟着提示轻轻向左右歪头，共二十次，放松肩颈！",
     context: START_CONTEXT,
   },
   {
     id: "start-punch-bag",
     filename: "start-punch-bag.mp3",
-    text: "开始虚拟沙袋打拳。双拳护在胸前，左右交替直拳击打沙袋，共十六拳，出拳解压！",
+    text: "开始虚拟沙袋打拳。抬起拳头面向屏幕，左右自由击打虚拟沙袋，共二十拳，出拳解压！",
     context: START_CONTEXT,
   },
   {

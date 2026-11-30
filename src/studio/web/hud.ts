@@ -60,11 +60,11 @@ const GUIDANCE_TEXT: Readonly<Record<GuidanceCode, string>> = {
   "neck-tilt-center": "慢慢回正头部，准备换边",
   "neck-tilt-keep-shoulders": "双肩保持水平，不要跟着歪头或耸肩",
   "neck-tilt-wrong-side": "方向反啦！请向画面提示的一侧歪头",
-  "punch-ready": "抬起双拳护在胸前，准备击打虚拟沙袋",
-  "punch-guard-up": "请把双拳抬到胸前护架高度，不要垂在身下",
-  "punch-left": "左拳直击沙袋靶心！",
-  "punch-right": "右拳直击沙袋靶心！",
-  "punch-retract": "收拳回防胸前，准备下一拳",
+  "punch-ready": "抬拳至胸前，直接击打屏幕中的虚拟沙袋",
+  "punch-guard-up": "请把拳头抬到胸前高度，不要垂在身下",
+  "punch-left": "左右拳均可出击，直接击打屏幕中的虚拟沙袋！",
+  "punch-right": "左右拳均可出击，直接击打屏幕中的虚拟沙袋！",
+  "punch-retract": "收拳拉回再出击，或换另一只手连打",
   "punch-wrong-hand": "换另一只手出拳！",
 };
 
@@ -367,25 +367,36 @@ export function formatSessionGuidance(
       }
     }
     if (context && context.exerciseId === "punch-bag") {
-      if (context.phase === "framing" && code === "punch-guard-up") {
-        return GUIDANCE_TEXT["punch-guard-up"];
+      if (context.phase === "framing") {
+        if (code === "no-pose") {
+          return GUIDANCE_TEXT["no-pose"];
+        }
+        if (code === "frame-shoulders") {
+          return "请面向镜头坐正，让双肩完整进入画面";
+        }
+        if (code === "frame-wrists") {
+          return "请把至少一只拳头抬进画面中（无需露出手肘）";
+        }
+        if (code === "punch-guard-up") {
+          return "请把拳头抬到胸前高度，不要垂在身下";
+        }
+        return formatGuidance(code);
       }
       if (context.phase === "awaiting-guard") {
-        return "双拳护在胸前稳住一下，正在激活虚拟沙袋...";
-      }
-      const isLeft = (context.metrics.targetHand ?? -1) < 0;
-      const handLabel = isLeft ? "左拳" : "右拳";
-      if (code === "punch-wrong-hand" || (context.metrics.wrongHand ?? 0) >= 1) {
-        return `换手啦！请出${handLabel}击打沙袋`;
+        return "拳头已入镜，正在激活虚拟沙袋...";
       }
       if (context.phase === "retracting" || code === "punch-retract") {
-        return `收拳回防胸前，准备${handLabel}出击`;
+        return "命中！把拳头拉回胸前或换另一只手继续连击";
       }
       const p = context.metrics.punchProgress ?? context.progress;
-      if (p >= 0.45) {
-        return `漂亮！${handLabel}直冲沙袋靶心！`;
+      const combo = Math.round(context.metrics.combo ?? 0);
+      if (p >= 0.55) {
+        return "就差一点！直接击打屏幕中的虚拟沙袋！";
       }
-      return `目标${handLabel}：直拳击打屏幕中的虚拟沙袋`;
+      if (combo >= 3) {
+        return `连击 x${combo}！左右拳自由击打沙袋，拉回即可连打`;
+      }
+      return "左右拳均可出击：直接击打屏幕中的沙袋，或正对镜头出直拳";
     }
     return formatGuidance(code);
   }
