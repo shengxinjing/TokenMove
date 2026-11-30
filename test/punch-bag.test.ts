@@ -211,8 +211,9 @@ test("PunchBagTracker works seated with cropped off-screen elbows and scores WYS
     assert.equal(hit.metrics["combo"], i + 1);
     assert.equal(hit.metrics["hitMode"], 1);
 
-    // Pull fist back out of bag retract halo and clear per-hand cooldown.
-    tracker.update(seatedGuardPose((t += 180)));
+    // Pull fist back out of bag retract halo, hold guard briefly, and clear per-hand cooldown.
+    tracker.update(seatedGuardPose((t += 200)));
+    tracker.update(seatedGuardPose((t += 65)));
   }
 });
 
@@ -336,21 +337,30 @@ test("PunchBagTracker enforces anti-cheat: dropped hands, holding in bag, cooldo
     assert.equal(parked.repCompleted, false);
   }
 
-  // 3. Per-hand cooldown blocks immediate re-trigger within 160ms even if hand flashes out & back.
+  // 3. Per-hand cooldown & retraction dwell block immediate re-trigger on a brief flash out & back.
   seated.update(seatedGuardPose((s += 30)));
+  seated.update(seatedGuardPose((s += 60)));
   seated.update(seatedBagHitPose((s += 30), "left"));
   const hit2 = seated.update(seatedBagHitPose((s += 35), "left"));
   assert.equal(hit2.reps, 2);
 
-  // Flash out for 30ms and immediately back in (< 160ms cooldown).
+  // Flash out for 30ms and immediately back in (< 250ms cooldown & < 50ms retract hold).
   seated.update(seatedGuardPose((s += 30)));
   seated.update(seatedBagHitPose((s += 30), "left"));
   const duringCooldown = seated.update(seatedBagHitPose((s += 35), "left"));
   assert.equal(duringCooldown.reps, 2);
   assert.equal(duringCooldown.repCompleted, false);
 
+  // Single-frame guard glitch even AFTER cooldown expires (< 50ms retract hold) cannot re-arm.
+  seated.update(seatedGuardPose((s += 260)));
+  seated.update(seatedBagHitPose((s += 30), "left"));
+  const singleFrameGlitch = seated.update(seatedBagHitPose((s += 35), "left"));
+  assert.equal(singleFrameGlitch.reps, 2);
+  assert.equal(singleFrameGlitch.repCompleted, false);
+
   // 4. Frame gap (> 450ms) resets strike debounce so stale onset cannot trigger on resume.
   seated.update(seatedGuardPose((s += 200)));
+  seated.update(seatedGuardPose((s += 65)));
   const preGap = seated.update(seatedBagHitPose((s += 30), "left"));
   assert.equal(preGap.phase, "punching");
   assert.equal(preGap.reps, 2);
@@ -421,4 +431,248 @@ test("PunchBag HUD framing guidance never contradicts framing status", () => {
     }),
     "active",
   );
+});
+
+test("PunchBagTracker never double-counts a single punch across 2D and 3D modes", () => {
+  // Case A: 2D hit while fist remains inside bag, followed by 3D forward extension / Z jitter.
+  const trackerA = new PunchBagTracker();
+  let t = 0;
+  trackerA.update(standingGuardPose(t, { use3D: true }));
+  trackerA.update(standingGuardPose((t += 100), { use3D: true }));
+
+  const hit2DFrame = (ts: number, wristZ: number, elbowX = -0.22) =>
+    makePoseFrame(
+      ts,
+      {
+        [POSE_INDEX.LEFT_SHOULDER]: { x: 0.4, y: 0.25 },
+        [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.6, y: 0.25 },
+        [POSE_INDEX.LEFT_WRIST]: { x: 0.49, y: 0.23 },
+        [POSE_INDEX.RIGHT_WRIST]: { x: 0.63, y: 0.3 },
+      },
+      {
+        worldLandmarks: makeWorldArms({
+          [POSE_INDEX.LEFT_ELBOW]: { x: elbowX, y: 0.04, z: wristZ * 0.5 },
+          [POSE_INDEX.LEFT_WRIST]: { x: -0.05, y: 0.0, z: wristZ },
+        }),
+      },
+    );
+
+  // Land 2D hit with shallow Z (forwardRatio = 0.30).
+  trackerA.update(hit2DFrame((t += 40), -0.12));
+  const hit1 = trackerA.update(hit2DFrame((t += 35), -0.12));
+  assert.equal(hit1.reps, 1);
+  assert.equal(hit1.metrics["hitMode"], 1);
+
+  // Fist stays inside bag while cooldown passes and arm finishes extending forward in Z.
+  trackerA.update(hit2DFrame((t += 180), -0.12));
+  trackerA.update(hit2DFrame((t += 40), -0.28, -0.13));
+  const followThrough = trackerA.update(hit2DFrame((t += 40), -0.3, -0.12));
+  assert.equal(followThrough.reps, 1);
+  assert.equal(followThrough.repCompleted, false);
+
+  // Case B: 3D jab peaks at forwardRatio=0.85, dips by 0.17 to 0.68 (still extended!), then bounces to 0.86.
+  const trackerB = new PunchBagTracker();
+  let s = 0;
+  trackerB.update(standingGuardPose(s, { use3D: true }));
+  trackerB.update(standingGuardPose((s += 100), { use3D: true }));
+
+  const jab3DAtZ = (ts: number, wristZ: number, wristX = 0.39) =>
+    makePoseFrame(
+      ts,
+      {
+        [POSE_INDEX.LEFT_SHOULDER]: { x: 0.4, y: 0.25 },
+        [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.6, y: 0.25 },
+        [POSE_INDEX.LEFT_WRIST]: { x: wristX, y: 0.29 },
+        [POSE_INDEX.RIGHT_WRIST]: { x: 0.64, y: 0.29 },
+      },
+      {
+        worldLandmarks: makeWorldArms({
+          [POSE_INDEX.LEFT_ELBOW]: { x: -0.2, y: 0.12, z: -0.1, visibility: 0.1 },
+          [POSE_INDEX.LEFT_WRIST]: { x: -0.14, y: 0.02, z: wristZ },
+        }),
+      },
+    );
+
+  trackerB.update(jab3DAtZ((s += 40), -0.34));
+  const hit3D = trackerB.update(jab3DAtZ((s += 35), -0.34)); // forwardRatio = 0.85
+  assert.equal(hit3D.reps, 1);
+  assert.equal(hit3D.metrics["hitMode"], 2);
+
+  // Z jitters down to 0.68 (-0.272) while still extended, then bounces back to 0.86 (-0.344).
+  trackerB.update(jab3DAtZ((s += 200), -0.272));
+  trackerB.update(jab3DAtZ((s += 60), -0.272));
+  trackerB.update(jab3DAtZ((s += 40), -0.344));
+  const jitterBounce = trackerB.update(jab3DAtZ((s += 40), -0.344));
+  assert.equal(jitterBounce.reps, 1);
+  assert.equal(jitterBounce.repCompleted, false);
+
+  // Drifting into 2D hitBox while still extended in Z also cannot score a second time.
+  trackerB.update(jab3DAtZ((s += 40), -0.272, 0.5));
+  const drift2D = trackerB.update(jab3DAtZ((s += 40), -0.272, 0.5));
+  assert.equal(drift2D.reps, 1);
+  assert.equal(drift2D.repCompleted, false);
+});
+
+test("PunchBagTracker never double-counts cross-punch far-side or top overshoot on pullback", () => {
+  for (const mirrored of [false, true]) {
+    const side = mirrored ? 1 : -1;
+    const tracker = new PunchBagTracker();
+    let t = passSeatedSetup(tracker, 0, { mirrored });
+
+    // Punch left hand into bag center -> counts once.
+    tracker.update(seatedBagHitPose((t += 40), "left", { mirrored }));
+    const hit = tracker.update(seatedBagHitPose((t += 35), "left", { mirrored }));
+    assert.equal(hit.reps, 1);
+
+    // Follow-through overshoots past the FAR side of the bag (toward right shoulder).
+    const farOvershoot = (ts: number) =>
+      makePoseFrame(
+        ts,
+        {
+          [POSE_INDEX.LEFT_SHOULDER]: { x: 0.5 + side * 0.22, y: 0.78, visibility: 0.85 },
+          [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.5 - side * 0.22, y: 0.78, visibility: 0.85 },
+          [POSE_INDEX.LEFT_WRIST]: { x: 0.5 - side * 0.16, y: 0.62, visibility: 0.9 },
+          [POSE_INDEX.LEFT_INDEX]: { x: 0.5 - side * 0.18, y: 0.59, visibility: 0.9 },
+          [POSE_INDEX.LEFT_PINKY]: { x: 0.5 - side * 0.17, y: 0.6, visibility: 0.88 },
+          [POSE_INDEX.RIGHT_WRIST]: { x: 0.5 - side * 0.22, y: 0.68, visibility: 0.9 },
+          [POSE_INDEX.RIGHT_INDEX]: { x: 0.5 - side * 0.2, y: 0.62, visibility: 0.88 },
+          [POSE_INDEX.RIGHT_PINKY]: { x: 0.5 - side * 0.22, y: 0.63, visibility: 0.86 },
+        },
+        { aspectRatio: 4 / 3 },
+      );
+
+    tracker.update(farOvershoot((t += 220)));
+    tracker.update(farOvershoot((t += 80)));
+
+    // Pull fist back through the bag on the return trip to guard -> must NOT count again.
+    tracker.update(seatedBagHitPose((t += 40), "left", { mirrored }));
+    const pullback = tracker.update(
+      seatedBagHitPose((t += 40), "left", { mirrored }),
+    );
+    assert.equal(pullback.reps, 1);
+    assert.equal(pullback.repCompleted, false);
+
+    // High overshoot above top of bag and drop back through bag -> must NOT count again.
+    const topOvershoot = (ts: number) =>
+      makePoseFrame(
+        ts,
+        {
+          [POSE_INDEX.LEFT_SHOULDER]: { x: 0.5 + side * 0.22, y: 0.78, visibility: 0.85 },
+          [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.5 - side * 0.22, y: 0.78, visibility: 0.85 },
+          [POSE_INDEX.LEFT_WRIST]: { x: 0.5, y: 0.3, visibility: 0.9 },
+          [POSE_INDEX.LEFT_INDEX]: { x: 0.5, y: 0.28, visibility: 0.9 },
+          [POSE_INDEX.LEFT_PINKY]: { x: 0.51, y: 0.29, visibility: 0.88 },
+          [POSE_INDEX.RIGHT_WRIST]: { x: 0.5 - side * 0.22, y: 0.68, visibility: 0.9 },
+          [POSE_INDEX.RIGHT_INDEX]: { x: 0.5 - side * 0.2, y: 0.62, visibility: 0.88 },
+          [POSE_INDEX.RIGHT_PINKY]: { x: 0.5 - side * 0.22, y: 0.63, visibility: 0.86 },
+        },
+        { aspectRatio: 4 / 3 },
+      );
+
+    tracker.update(topOvershoot((t += 220)));
+    tracker.update(topOvershoot((t += 80)));
+    tracker.update(seatedBagHitPose((t += 40), "left", { mirrored }));
+    const dropBack = tracker.update(
+      seatedBagHitPose((t += 40), "left", { mirrored }),
+    );
+    assert.equal(dropBack.reps, 1);
+    assert.equal(dropBack.repCompleted, false);
+
+    // Properly pulling back to own-side guard and holding re-arms for Punch #2.
+    tracker.update(seatedGuardPose((t += 220), { mirrored }));
+    tracker.update(seatedGuardPose((t += 70), { mirrored }));
+    tracker.update(seatedBagHitPose((t += 40), "left", { mirrored }));
+    const hit2 = tracker.update(seatedBagHitPose((t += 35), "left", { mirrored }));
+    assert.equal(hit2.reps, 2);
+    assert.equal(hit2.repCompleted, true);
+  }
+});
+
+test("PunchBagTracker ignores motion-blur knuckle-to-wrist fallback jumps while fist stays near bag", () => {
+  const tracker = new PunchBagTracker();
+  let t = passSeatedSetup(tracker, 0);
+
+  const knuckleHit = (ts: number, fingersVisible: boolean) =>
+    makePoseFrame(
+      ts,
+      {
+        [POSE_INDEX.LEFT_SHOULDER]: { x: 0.28, y: 0.78, visibility: 0.85 },
+        [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.72, y: 0.78, visibility: 0.85 },
+        // Wrist is outside retractBox (0.37) while knuckles are inside hitBox (0.43).
+        [POSE_INDEX.LEFT_WRIST]: { x: 0.37, y: 0.62, visibility: 0.9 },
+        [POSE_INDEX.LEFT_INDEX]: {
+          x: 0.43,
+          y: 0.59,
+          visibility: fingersVisible ? 0.9 : 0.05,
+        },
+        [POSE_INDEX.LEFT_PINKY]: {
+          x: 0.43,
+          y: 0.62,
+          visibility: fingersVisible ? 0.88 : 0.05,
+        },
+        [POSE_INDEX.RIGHT_WRIST]: { x: 0.72, y: 0.68, visibility: 0.9 },
+        [POSE_INDEX.RIGHT_INDEX]: { x: 0.7, y: 0.62, visibility: 0.88 },
+        [POSE_INDEX.RIGHT_PINKY]: { x: 0.72, y: 0.63, visibility: 0.86 },
+      },
+      { aspectRatio: 4 / 3 },
+    );
+
+  tracker.update(knuckleHit((t += 40), true));
+  const hit1 = tracker.update(knuckleHit((t += 35), true));
+  assert.equal(hit1.reps, 1);
+
+  // Motion blur hides fingers for 2 frames after cooldown, falling back to wrist cuff (0.37).
+  tracker.update(knuckleHit((t += 220), false));
+  tracker.update(knuckleHit((t += 80), false));
+
+  // Fingers reappear inside hitBox -> must NOT count a second hit from the same punch.
+  tracker.update(knuckleHit((t += 35), true));
+  const afterBlur = tracker.update(knuckleHit((t += 35), true));
+  assert.equal(afterBlur.reps, 1);
+  assert.equal(afterBlur.repCompleted, false);
+});
+
+test("PunchBagTracker prevents simultaneous dual-hand and L/R-swap double counts while keeping fast 1-2 combos responsive", () => {
+  // Case A: Both hands hit bag simultaneously -> counts ONCE, not twice across consecutive frames.
+  const trackerA = new PunchBagTracker();
+  let t = passSeatedSetup(trackerA, 0);
+
+  trackerA.update(seatedBagHitPose((t += 40), "left", { keepOtherInBag: true }));
+  const dualHit = trackerA.update(
+    seatedBagHitPose((t += 35), "left", { keepOtherInBag: true }),
+  );
+  assert.equal(dualHit.reps, 1);
+  const nextFrame = trackerA.update(
+    seatedBagHitPose((t += 33), "left", { keepOtherInBag: true }),
+  );
+  assert.equal(nextFrame.reps, 1);
+  assert.equal(nextFrame.repCompleted, false);
+
+  // Case B: MediaPipe briefly swaps L/R hands right after left lands.
+  const trackerB = new PunchBagTracker();
+  let s = passSeatedSetup(trackerB, 0);
+
+  trackerB.update(seatedBagHitPose((s += 40), "left"));
+  const leftHit = trackerB.update(seatedBagHitPose((s += 35), "left"));
+  assert.equal(leftHit.reps, 1);
+
+  // 33ms & 66ms later, MediaPipe mistakenly labels the extended punch as RIGHT hand.
+  trackerB.update(seatedBagHitPose((s += 33), "right"));
+  const swapGlitch = trackerB.update(seatedBagHitPose((s += 33), "right"));
+  assert.equal(swapGlitch.reps, 1);
+  assert.equal(swapGlitch.repCompleted, false);
+
+  // Case C: Real fast alternating 1-2-1-2 combo (~180ms between impacts at ~30fps) scores cleanly.
+  const trackerC = new PunchBagTracker();
+  let u = passSeatedSetup(trackerC, 0);
+  const combo: Array<"left" | "right"> = ["left", "right", "left", "right"];
+  for (let i = 0; i < combo.length; i += 1) {
+    const hand = combo[i]!;
+    // Intermediate guard frame as previous hand returns and next hand launches.
+    trackerC.update(seatedGuardPose((u += 80)));
+    trackerC.update(seatedBagHitPose((u += 65), hand));
+    const landed = trackerC.update(seatedBagHitPose((u += 35), hand));
+    assert.equal(landed.reps, i + 1);
+    assert.equal(landed.repCompleted, true);
+  }
 });
