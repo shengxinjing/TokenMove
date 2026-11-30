@@ -209,15 +209,46 @@ export async function exportStaticStudio(options = {}) {
   };
 }
 
+export async function exportLandingPage(options = {}) {
+  const defaultRepoRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+  );
+  const repoRoot = options.repoRoot
+    ? path.resolve(options.repoRoot)
+    : defaultRepoRoot;
+  const docsDir = options.docsDir
+    ? path.resolve(options.docsDir)
+    : path.join(repoRoot, "docs");
+  const landingSource = path.join(repoRoot, "src", "landing", "index.html");
+  const qrSource = path.join(
+    repoRoot,
+    "src",
+    "studio",
+    "public",
+    "images",
+    "author-douyin-qr.png",
+  );
+
+  await mkdir(path.join(docsDir, "images"), { recursive: true });
+  await copyFile(landingSource, path.join(docsDir, "index.html"));
+  await copyFile(qrSource, path.join(docsDir, "images", "author-douyin-qr.png"));
+
+  return {
+    docsDir,
+    fileCount: 2,
+  };
+}
+
 const isDirectRun =
   typeof process.argv[1] === "string" &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectRun) {
-  exportStaticStudio()
-    .then((summary) => {
+  Promise.all([exportStaticStudio(), exportLandingPage()])
+    .then(([summary, landing]) => {
       process.stdout.write(
-        `Exported static Studio to ${summary.outDir} (${summary.fileCount} files) and wrote ${summary.headersPath}\n`,
+        `Exported static Studio to ${summary.outDir} (${summary.fileCount} files), landing page to ${landing.docsDir} (${landing.fileCount} files), and wrote ${summary.headersPath}\n`,
       );
     })
     .catch((error) => {

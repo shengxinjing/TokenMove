@@ -275,13 +275,17 @@ test("studio index.html data-i18n attributes match UI_COPY and omit redundant au
   assert.ok(!studioHtml.includes("点击访问"), "Studio page should not include redundant 点击访问 copy");
 });
 
-test("landing page docs/index.html ships 4 locales with shared localStorage key", (ctx) => {
-  const landingPath = path.join(REPO_ROOT, "docs", "index.html");
-  if (!existsSync(landingPath)) {
-    ctx.skip("docs/index.html is gitignored and absent in clean CI checkouts");
-    return;
-  }
+test("landing page src/landing/index.html ships 4 locales with shared localStorage key", () => {
+  const landingPath = path.join(REPO_ROOT, "src", "landing", "index.html");
   const html = readFileSync(landingPath, "utf8");
+  const exportedPath = path.join(REPO_ROOT, "docs", "index.html");
+  if (existsSync(exportedPath)) {
+    assert.equal(
+      readFileSync(exportedPath, "utf8"),
+      html,
+      "Exported docs/index.html should stay in sync with src/landing/index.html",
+    );
+  }
   for (const locale of SUPPORTED_LOCALES) {
     assert.ok(
       html.includes(`data-lang="${locale}"`),
