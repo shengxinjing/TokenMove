@@ -3,13 +3,15 @@ import {
   unlockSharedAudioContext,
 } from "./chime.js";
 import type { ExerciseId } from "./exercises/types.js";
+import { LOCALE_SPEECH_LANG, type Locale, getLocale } from "./i18n.js";
 import {
   type VoiceClipId,
+  getLocalizedVoiceScript,
   getPreloadClipsForExercise,
   getStartClipId,
   pickCompletionClip,
   pickRepCheerClip,
-  resolveVoiceClipUrl,
+  resolveVersionedVoiceClipUrl,
 } from "./voice-clips.js";
 
 const BGM_STORAGE_KEY = "tokenmove.audio.bgm";
@@ -77,6 +79,8 @@ export class StudioAudioCoach {
 
   private voiceGainNode: GainNode | null = null;
   private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private activeSpeechUtterance: SpeechSynthesisUtterance | null = null;
+  private speechFallbackTimer: number | null = null;
   private voicePlaySeq = 0;
   private completionCounter = 0;
 
@@ -86,6 +90,10 @@ export class StudioAudioCoach {
   constructor() {
     this.bgmEnabled = readBooleanPreference(BGM_STORAGE_KEY, true);
     this.voiceEnabled = readBooleanPreference(VOICE_STORAGE_KEY, true);
+  }
+
+  private isVoicePlaying(): boolean {
+    return this.activeVoiceSource !== null || this.activeSpeechUtterance !== null;
   }
 
   isBgmEnabled(): boolean {
@@ -122,6 +130,9 @@ export class StudioAudioCoach {
   unlock(): void {
     try {
       unlockSharedAudioContext();
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.getVoices();
+      }
     } catch {
       // Audio is strictly best-effort.
     }
@@ -131,7 +142,7 @@ export class StudioAudioCoach {
     exerciseId: ExerciseId,
     targetReps: number,
   ): Promise<void> {
-    if (!this.voiceEnabled) {
+    if (!this.voiceEnabled || getLocale() !== "zh") {
       return;
     }
     const clips = getPreloadClipsForExercise(exerciseId, targetReps);
@@ -157,7 +168,7 @@ export class StudioAudioCoach {
       this.bgmStep = 0;
       this.bgmNextNoteTime = ctx.currentTime + 0.06;
 
-      const targetGain = this.activeVoiceSource ? BGM_DUCKED_GAIN : BGM_NORMAL_GAIN;
+      const targetGain = this.isVoicePlaying() ? BGM_DUCKED_GAIN : BGM_NORMAL_GAIN;
       const now = ctx.currentTime;
       this.bgmMasterGain.gain.cancelScheduledValues(now);
       this.bgmMasterGain.gain.setValueAtTime(0.0001, now);
@@ -228,6 +239,22 @@ export class StudioAudioCoach {
 
   stopVoice(): void {
     this.voicePlaySeq += 1;
+    if (this.speechFallbackTimer !== null) {
+      window.clearTimeout(this.speechFallbackTimer);
+      this.speechFallbackTimer = null;
+    }
+    if (this.activeSpeechUtterance) {
+      this.activeSpeechUtterance.onend = null;
+      this.activeSpeechUtterance.onerror = null;
+      this.activeSpeechUtterance = null;
+      try {
+        if (typeof window !== "undefined" && "speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {
+        // Ignore speech cancel errors.
+      }
+    }
     if (this.activeVoiceSource) {
       const src = this.activeVoiceSource;
       this.activeVoiceSource = null;
@@ -251,15 +278,129 @@ export class StudioAudioCoach {
     this.stopVoice();
   }
 
+  private pickLocalSpeechVoice(
+    voices: readonly SpeechSynthesisVoice[],
+    locale: Locale,
+  ): SpeechSynthesisVoice | null {
+    const desiredLang = LOCALE_SPEECH_LANG[locale].toLowerCase();
+    const localMatches = voices.filter(
+      (voice) =>
+        voice.localService === true &&
+        voice.lang.toLowerCase().startsWith(locale),
+    );
+    if (localMatches.length === 0) {
+      return null;
+    }
+    const exact = localMatches.find(
+      (voice) => voice.lang.toLowerCase() === desiredLang,
+    );
+    return exact ?? localMatches[0] ?? null;
+  }
+
+  private speakLocally(clipId: VoiceClipId, locale: Locale, seq: number): void {
+    if (
+      typeof window === "undefined" ||
+      !("speechSynthesis" in window) ||
+      typeof SpeechSynthesisUtterance === "undefined"
+    ) {
+      return;
+    }
+    const text = getLocalizedVoiceScript(clipId, locale);
+    if (!text) {
+      return;
+    }
+
+    try {
+      const synth = window.speechSynthesis;
+      const voices = synth.getVoices();
+      const localVoice = this.pickLocalSpeechVoice(voices, locale);
+      // When the browser exposes a voice list, only use on-device localService voices
+      // so audio never calls cloud TTS endpoints.
+      if (voices.length > 0 && !localVoice) {
+        return;
+      }
+
+      this.stopActiveMp3Source();
+      if (this.speechFallbackTimer !== null) {
+        window.clearTimeout(this.speechFallbackTimer);
+        this.speechFallbackTimer = null;
+      }
+      if (this.activeSpeechUtterance) {
+        this.activeSpeechUtterance.onend = null;
+        this.activeSpeechUtterance.onerror = null;
+        this.activeSpeechUtterance = null;
+      }
+      synth.cancel();
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = LOCALE_SPEECH_LANG[locale];
+      if (localVoice) {
+        utterance.voice = localVoice;
+      }
+      utterance.rate = 1.04;
+      utterance.volume = 0.96;
+
+      const finish = () => {
+        if (this.speechFallbackTimer !== null) {
+          window.clearTimeout(this.speechFallbackTimer);
+          this.speechFallbackTimer = null;
+        }
+        if (this.activeSpeechUtterance === utterance) {
+          this.activeSpeechUtterance = null;
+          this.updateBgmDucking(false);
+        }
+      };
+
+      utterance.onend = finish;
+      utterance.onerror = finish;
+
+      if (seq !== this.voicePlaySeq || !this.voiceEnabled) {
+        return;
+      }
+      this.activeSpeechUtterance = utterance;
+      this.updateBgmDucking(true);
+      this.speechFallbackTimer = window.setTimeout(finish, 10_000);
+      synth.speak(utterance);
+    } catch {
+      this.updateBgmDucking(false);
+    }
+  }
+
+  private stopActiveMp3Source(): void {
+    if (!this.activeVoiceSource) {
+      return;
+    }
+    const previous = this.activeVoiceSource;
+    this.activeVoiceSource = null;
+    previous.onended = null;
+    try {
+      previous.stop();
+      previous.disconnect();
+    } catch {
+      // Ignore cleanup errors on superseded source.
+    }
+  }
+
   private async playClip(clipId: VoiceClipId): Promise<void> {
     if (!this.voiceEnabled) {
       return;
     }
     this.voicePlaySeq += 1;
     const seq = this.voicePlaySeq;
+    const locale = getLocale();
+
+    if (locale !== "zh") {
+      this.speakLocally(clipId, locale, seq);
+      return;
+    }
 
     const buffer = await this.loadVoiceBuffer(clipId);
-    if (!buffer || seq !== this.voicePlaySeq || !this.voiceEnabled) {
+    if (
+      !buffer ||
+      seq !== this.voicePlaySeq ||
+      !this.voiceEnabled ||
+      getLocale() !== "zh"
+    ) {
       return;
     }
 
@@ -269,17 +410,19 @@ export class StudioAudioCoach {
         return;
       }
 
-      if (this.activeVoiceSource) {
-        const previous = this.activeVoiceSource;
-        this.activeVoiceSource = null;
-        previous.onended = null;
+      if (this.activeSpeechUtterance) {
+        this.activeSpeechUtterance.onend = null;
+        this.activeSpeechUtterance.onerror = null;
+        this.activeSpeechUtterance = null;
         try {
-          previous.stop();
-          previous.disconnect();
+          if (typeof window !== "undefined" && "speechSynthesis" in window) {
+            window.speechSynthesis.cancel();
+          }
         } catch {
-          // Ignore cleanup errors on superseded source.
+          // Ignore speech cancel errors.
         }
       }
+      this.stopActiveMp3Source();
 
       if (!this.voiceGainNode || this.voiceGainNode.context !== ctx) {
         const gain = ctx.createGain();
@@ -329,7 +472,7 @@ export class StudioAudioCoach {
           return null;
         }
         const response = await fetch(
-          resolveVoiceClipUrl(clipId, import.meta.url),
+          resolveVersionedVoiceClipUrl(clipId, import.meta.url),
           {
             cache: "force-cache",
           },

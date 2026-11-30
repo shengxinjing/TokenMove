@@ -19,6 +19,7 @@ import type {
   NeckWriteVisualState,
 } from "./exercises/types.js";
 import { type VisualTone, resolveExerciseVisualTone } from "./hud.js";
+import { getOverlayCopy } from "./i18n-exercises.js";
 
 const CURATED_JOINTS: readonly number[] = [
   POSE_INDEX.NOSE,
@@ -69,24 +70,6 @@ const SECTOR_UNIT_VECTORS: Readonly<Record<NeckSector, readonly [number, number]
   UR: [DIAG, -DIAG],
   DL: [-DIAG, DIAG],
   DR: [DIAG, DIAG],
-};
-
-const SECTOR_SHORT_LABELS: Readonly<Record<NeckSector, string>> = {
-  L: "左",
-  R: "右",
-  U: "上",
-  D: "下",
-  UL: "左上",
-  UR: "右上",
-  DL: "左下",
-  DR: "右下",
-};
-
-const STROKE_LABELS: Readonly<Record<NeckStrokeId, string>> = {
-  heng: "横",
-  shu: "竖",
-  pie: "撇",
-  na: "捺",
 };
 
 const MAX_TRAIL_POINTS = 14;
@@ -161,6 +144,7 @@ export function updateExerciseOverlayVisualState(
   nowMs: number,
 ): void {
   if (exercise.repCompleted) {
+    const oc = getOverlayCopy();
     state.repFlashAtMs = nowMs;
     if (exercise.exerciseId === "punch-bag") {
       const combo = Math.max(
@@ -169,14 +153,14 @@ export function updateExerciseOverlayVisualState(
       );
       state.toastText =
         combo >= 2
-          ? `重拳命中 +1 · COMBO x${combo}`
-          : `重拳命中 x${exercise.reps} !`;
+          ? oc.punchHitCombo(combo)
+          : oc.punchHitReps(exercise.reps);
       state.bagHitAtMs = nowMs;
       state.bagCombo = combo;
       const hitHand = exercise.metrics.lastHitHand ?? -1;
       state.bagHitDir = hitHand < 0 ? 1 : -1;
     } else {
-      state.toastText = `完成第 ${exercise.reps} 次 ✓`;
+      state.toastText = oc.repDoneToast(exercise.reps);
     }
     state.toastAtMs = nowMs;
   }
@@ -233,16 +217,17 @@ export function updateNeckWriteOverlayVisualState(
     state.sectorFlashAtMs[neckWrite.newlyRecognizedSector] = nowMs;
   }
 
+  const oc = getOverlayCopy();
   if (repCompleted) {
-    state.toastText = "完成一个「米」!";
+    state.toastText = oc.neckMiDoneToast;
     state.toastAtMs = nowMs;
   } else if (neckWrite.newlyCompletedStroke) {
-    const label = STROKE_LABELS[neckWrite.newlyCompletedStroke];
-    state.toastText = `已识别「${label}」✓`;
+    const label = oc.strokeLabels[neckWrite.newlyCompletedStroke];
+    state.toastText = oc.neckStrokeToast(label);
     state.toastAtMs = nowMs;
   } else if (neckWrite.newlyRecognizedSector) {
-    const dir = SECTOR_SHORT_LABELS[neckWrite.newlyRecognizedSector];
-    state.toastText = `已识别「${dir}」(${neckWrite.visitedSectors.length}/8)`;
+    const dir = oc.sectorShort[neckWrite.newlyRecognizedSector];
+    state.toastText = oc.neckSectorToast(dir, neckWrite.visitedSectors.length);
     state.toastAtMs = nowMs;
   }
 }
@@ -908,24 +893,27 @@ function drawStrokeStatusBar(
     ctx.font = `700 ${width < 440 ? 11 : 12}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const oc = getOverlayCopy();
+    const strokeText = oc.strokeLabels[stroke.id];
     const text = isComplete
-      ? `${stroke.label} ✓`
+      ? `${strokeText} ✓`
       : doneCount === 1
-        ? `${stroke.label} ½`
-        : stroke.label;
+        ? `${strokeText} ½`
+        : strokeText;
     ctx.fillText(text, x + chipW / 2, chipY + chipH / 2 + 0.5);
 
     x += chipW + chipGap;
   }
 
+  const ocBar = getOverlayCopy();
   const countLabel =
     neckWrite.phase === "calibrating"
-      ? "校准中"
+      ? ocBar.neckCalibrating
       : neckWrite.phase === "centering"
-        ? "回正中"
+        ? ocBar.neckCentering
         : neckWrite.phase === "framing"
-          ? "待入镜"
-          : `${neckWrite.visitedSectors.length}/8 步`;
+          ? ocBar.neckFraming
+          : ocBar.neckStepCount(neckWrite.visitedSectors.length);
 
   ctx.fillStyle = neckWrite.phase === "centering" ? "#2EE6A6" : "#F8FAFC";
   ctx.font = `700 ${width < 440 ? 11 : 12}px ui-monospace, SFMono-Regular, Menlo, sans-serif`;
@@ -1081,7 +1069,7 @@ function drawTargetNode(
     ctx.font = `800 ${guideRadius < 80 ? 11 : 13}px -apple-system, BlinkMacSystemFont, sans-serif`;
     ctx.fillText("✓", tx, ty + 0.5);
   } else {
-    const label = SECTOR_SHORT_LABELS[sector];
+    const label = getOverlayCopy().sectorShort[sector];
     const fontSize = label.length > 1 ? (guideRadius < 80 ? 8.5 : 9.5) : guideRadius < 80 ? 10 : 11;
     ctx.fillStyle = isNext ? "#FFB84D" : "rgba(248, 250, 252, 0.85)";
     ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
@@ -1139,8 +1127,12 @@ function drawCenterHub(
       ctx.stroke();
     }
 
-    const label = neckWrite.phase === "centering" ? "回正" : "校准";
-    const badgeW = radius < 80 ? 36 : 44;
+    const ocCenter = getOverlayCopy();
+    const label =
+      neckWrite.phase === "centering"
+        ? ocCenter.neckCenterPill
+        : ocCenter.neckCalibratePill;
+    const badgeW = Math.max(radius < 80 ? 40 : 48, label.length * 7 + 16);
     const badgeH = radius < 80 ? 18 : 20;
     const badgeY = cy + ringR + 6;
     drawRoundedRectPath(ctx, cx - badgeW / 2, badgeY, badgeW, badgeH, 999);
@@ -1367,11 +1359,12 @@ function drawExerciseTargetZones(
 
     // Place top tag on the left end and bottom tag on the right end so they
     // never vertically overlap even when the target band is narrow.
+    const ocShrug = getOverlayCopy();
     drawGuideLineTag(
       ctx,
       bandLeft,
       topY,
-      isUpReached ? "目标线 ✓" : "目标高度",
+      isUpReached ? ocShrug.shrugTargetReached : ocShrug.shrugTargetHeight,
       isUpReached ? "#2EE6A6" : "#FFB84D",
       width,
       "left",
@@ -1380,7 +1373,7 @@ function drawExerciseTargetZones(
       ctx,
       bandRight,
       bottomY,
-      wantsDown ? "落回此线" : "放松线",
+      wantsDown ? ocShrug.shrugReturnLine : ocShrug.shrugRelaxLine,
       wantsDown ? "#22D3EE" : "rgba(226, 232, 240, 0.78)",
       width,
       "right",
@@ -1430,11 +1423,12 @@ function drawExerciseTargetZones(
         : "rgba(255, 184, 77, 0.75)";
     ctx.stroke();
     ctx.setLineDash([]);
+    const ocReach = getOverlayCopy();
     drawGuideLineTag(
       ctx,
       24,
       lineY,
-      isHolding ? "举手到位 ✓" : "双腕举过此线",
+      isHolding ? ocReach.reachHolding : ocReach.reachTargetLine,
       isHolding ? "#2EE6A6" : "#FFB84D",
       width,
     );
@@ -1536,11 +1530,12 @@ function drawExerciseTargetZones(
 
     // Place bottom target tag on left and standing return tag on right so they
     // never vertically overlap even when the hip travel band is compact.
+    const ocSquat = getOverlayCopy();
     drawGuideLineTag(
       ctx,
       bandLeft,
       bottomY,
-      isBottom ? "蹲底到位 ✓" : "目标深蹲线",
+      isBottom ? ocSquat.squatBottomReached : ocSquat.squatTargetLine,
       isBottom ? "#2EE6A6" : "#FFB84D",
       width,
       "left",
@@ -1549,7 +1544,7 @@ function drawExerciseTargetZones(
       ctx,
       bandRight,
       topY,
-      wantsUp ? "站回此线" : "站直线",
+      wantsUp ? ocSquat.squatStandBack : ocSquat.squatStandLine,
       wantsUp ? "#22D3EE" : "rgba(226, 232, 240, 0.78)",
       width,
       "right",
@@ -1606,6 +1601,7 @@ function drawExerciseTargetZones(
       exercise.phase === "closing" ||
       (isOpen && isQualified);
 
+    const ocChest = getOverlayCopy();
     ctx.save();
     if (exercise.phase === "awaiting-close") {
       ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
@@ -1619,7 +1615,7 @@ function drawExerciseTargetZones(
         ctx,
         shoulderMidX - 42,
         bandTop,
-        "双手合拢起手",
+        ocChest.chestStartClose,
         "#38BDF8",
         width,
         "left",
@@ -1656,7 +1652,7 @@ function drawExerciseTargetZones(
         ctx,
         shoulderMidX - 38,
         bandTop,
-        "收拢回胸前",
+        ocChest.chestClosePrompt,
         "#22D3EE",
         width,
         "left",
@@ -1667,7 +1663,7 @@ function drawExerciseTargetZones(
         ctx,
         outerLeftX,
         bandTop,
-        isOpen ? "扩胸到位 ✓" : "向外扩胸",
+        isOpen ? ocChest.chestOpenReached : ocChest.chestOpenPrompt,
         isOpen ? "#2EE6A6" : "#FFB84D",
         width,
         "left",
@@ -1676,7 +1672,7 @@ function drawExerciseTargetZones(
         ctx,
         outerRightX,
         bandTop,
-        isOpen ? "扩胸到位 ✓" : "向外扩胸",
+        isOpen ? ocChest.chestOpenReached : ocChest.chestOpenPrompt,
         isOpen ? "#2EE6A6" : "#FFB84D",
         width,
         "right",
@@ -1748,15 +1744,16 @@ function drawExerciseTargetZones(
     ctx.closePath();
     ctx.fill();
 
+    const ocBend = getOverlayCopy();
     const bendVal = Math.round(Math.max(0, exercise.metrics.towardTargetBend ?? 0));
     const targetBend = Math.round(exercise.metrics.targetBendDeg ?? 12);
     const arcTag = isReturning
-      ? "回正换边"
+      ? ocBend.sideBendReturn
       : isHolding
-        ? "拉伸到位 ✓"
+        ? ocBend.sideBendReached
         : targetDir < 0
-          ? `← 向左侧弯 ${bendVal}°/${targetBend}°`
-          : `向右侧弯 → ${bendVal}°/${targetBend}°`;
+          ? ocBend.sideBendLeftArc(bendVal, targetBend)
+          : ocBend.sideBendRightArc(bendVal, targetBend);
     drawGuideLineTag(
       ctx,
       arcCenterX - 54,
@@ -1777,7 +1774,9 @@ function drawExerciseTargetZones(
         ctx,
         cueX,
         cueY,
-        targetDir < 0 ? "↑ 举起右手臂" : "↑ 举起左手臂",
+        targetDir < 0
+          ? ocBend.sideBendRaiseRightArm
+          : ocBend.sideBendRaiseLeftArm,
         "#FFB84D",
         width,
         targetDir < 0 ? "right" : "left",
@@ -1814,7 +1813,7 @@ function drawExerciseTargetZones(
         ctx,
         (bandLeft + bandRight) / 2 - 36,
         shoulderMidY - 18,
-        "双肩放平",
+        getOverlayCopy().neckTiltKeepShoulders,
         "#FF6B4A",
         width,
         "left",
@@ -1882,13 +1881,14 @@ function drawExerciseTargetZones(
     ctx.fillStyle = palette.stroke;
     ctx.fill();
 
+    const ocTilt = getOverlayCopy();
     const rollLabel = isReturning
-      ? "回正换边"
+      ? ocTilt.neckTiltReturn
       : isHolding
-        ? "拉伸到位 ✓"
+        ? ocTilt.neckTiltReached
         : targetDir < 0
-          ? "向左歪头"
-          : "向右歪头";
+          ? ocTilt.neckTiltLeft
+          : ocTilt.neckTiltRight;
     drawGuideLineTag(
       ctx,
       arcCx - 36,
@@ -2141,22 +2141,23 @@ function drawExerciseTargetZones(
     ctx.fill();
 
     // Status / action badge on the reticle.
+    const ocPunch = getOverlayCopy();
     const reticleText =
       exercise.phase === "framing"
         ? exercise.guidance === "punch-guard-up"
-          ? "抬高拳头"
+          ? ocPunch.punchRaiseFists
           : exercise.guidance === "frame-wrists"
-            ? "举拳入镜"
-            : "露出双肩"
+            ? ocPunch.punchShowFist
+            : ocPunch.punchShowShoulders
         : exercise.phase === "awaiting-guard"
-          ? "抬拳激活"
+          ? ocPunch.punchActivateBag
           : isHitFlash
             ? "HIT! +1"
             : exercise.phase === "retracting"
-              ? "拉回再打"
+              ? ocPunch.punchRetract
               : combo >= 2
-                ? `连击 x${combo}`
-                : "出拳击打";
+                ? ocPunch.punchComboBadge(combo)
+                : ocPunch.punchHitPrompt;
 
     ctx.font = `800 ${isCompact ? 10 : 11}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
     const badgeW = Math.max(58, ctx.measureText(reticleText).width + 16);
@@ -2364,139 +2365,149 @@ interface ExerciseStepSpec {
 }
 
 function getExerciseStepSpec(exercise: ExerciseOverlayContext): ExerciseStepSpec {
+  const oc = getOverlayCopy();
+  const b = oc.badge;
+
   if (exercise.exerciseId === "shoulder-shrug") {
-    const labels: readonly [string, string, string] = ["1 耸起", "2 停顿", "3 落下"];
+    const labels = oc.stepLabels.shrug;
     if (exercise.phase === "framing") {
       return {
         labels,
         activeIndex: -1,
         badgeText:
           exercise.guidance === "relax-arms"
-            ? "放下手臂"
+            ? b.relaxArms
             : exercise.guidance === "keep-head"
-              ? "保持头正"
-              : "调整机位",
+              ? b.keepHead
+              : b.adjustFrame,
       };
     }
     if (exercise.phase === "calibrating") {
-      return { labels, activeIndex: -1, badgeText: "校准中" };
+      return { labels, activeIndex: -1, badgeText: b.calibrating };
     }
     if (exercise.phase === "ready") {
-      return { labels, activeIndex: 0, badgeText: "向上耸肩" };
+      return { labels, activeIndex: 0, badgeText: b.shrugUp };
     }
     if (exercise.phase === "up") {
       const qualified = (exercise.metrics.qualified ?? 0) >= 1;
       return {
         labels,
         activeIndex: qualified ? 2 : 1,
-        badgeText: qualified ? "放松落下" : "保持到位 ✓",
+        badgeText: qualified ? b.relaxDown : b.holdReached,
       };
     }
-    return { labels, activeIndex: 2, badgeText: "放松落下" };
+    return { labels, activeIndex: 2, badgeText: b.relaxDown };
   }
 
   if (exercise.exerciseId === "overhead-reach") {
-    const labels: readonly [string, string, string] = ["1 举过耳", "2 停 1 秒", "3 放下"];
+    const labels = oc.stepLabels.reach;
     if (exercise.phase === "framing") {
-      return { labels, activeIndex: -1, badgeText: "调整机位" };
+      return { labels, activeIndex: -1, badgeText: b.adjustFrame };
     }
     if (exercise.phase === "awaiting-rest") {
-      return { labels, activeIndex: -1, badgeText: "准备起手" };
+      return { labels, activeIndex: -1, badgeText: b.getReady };
     }
     if (exercise.phase === "holding") {
-      return { labels, activeIndex: 1, badgeText: "顶峰保持 ✓" };
+      return { labels, activeIndex: 1, badgeText: b.holdTop };
     }
     if (exercise.phase === "lowering" && (exercise.metrics.qualified ?? 0) >= 1) {
-      return { labels, activeIndex: 2, badgeText: "慢慢放下" };
+      return { labels, activeIndex: 2, badgeText: b.lowerSlow };
     }
-    return { labels, activeIndex: 0, badgeText: "举过头顶" };
+    return { labels, activeIndex: 0, badgeText: b.reachUp };
   }
 
   if (exercise.exerciseId === "chest-open") {
-    const labels: readonly [string, string, string] = ["胸前合拢", "W 字扩胸", "收拢回位"];
+    const labels = oc.stepLabels.chest;
     if (exercise.phase === "framing") {
       return {
         labels,
         activeIndex: -1,
-        badgeText: exercise.guidance === "chest-lift-arms" ? "抬臂至胸前" : "调整机位",
+        badgeText:
+          exercise.guidance === "chest-lift-arms"
+            ? b.liftChestArms
+            : b.adjustFrame,
       };
     }
     if (exercise.phase === "awaiting-close") {
-      return { labels, activeIndex: 0, badgeText: "胸前起手" };
+      return { labels, activeIndex: 0, badgeText: b.chestStart };
     }
     if (exercise.phase === "open") {
       const qualified = (exercise.metrics.qualified ?? 0) >= 1;
       return {
         labels,
         activeIndex: qualified ? 2 : 1,
-        badgeText: qualified ? "收拢回位" : "扩胸到位 ✓",
+        badgeText: qualified ? b.chestClose : b.chestOpenReached,
       };
     }
     if (exercise.phase === "closing") {
-      return { labels, activeIndex: 2, badgeText: "收拢回位" };
+      return { labels, activeIndex: 2, badgeText: b.chestClose };
     }
-    return { labels, activeIndex: 1, badgeText: "W 字扩胸" };
+    return { labels, activeIndex: 1, badgeText: b.chestOpenW };
   }
 
   if (exercise.exerciseId === "side-bend") {
-    const labels: readonly [string, string, string] = ["举臂就绪", "侧弯保持", "回正换边"];
-    const targetLabel = (exercise.metrics.targetSide ?? -1) < 0 ? "向左侧弯" : "向右侧弯";
+    const labels = oc.stepLabels.sideBend;
+    const targetLabel =
+      (exercise.metrics.targetSide ?? -1) < 0 ? b.bendLeft : b.bendRight;
     if (exercise.phase === "framing") {
-      return { labels, activeIndex: -1, badgeText: "露出头肩臂" };
+      return { labels, activeIndex: -1, badgeText: b.showUpper };
     }
     if (exercise.phase === "calibrating") {
-      return { labels, activeIndex: -1, badgeText: "坐正校准" };
+      return { labels, activeIndex: -1, badgeText: b.sitCalibrate };
     }
     if (exercise.phase === "holding") {
       const qualified = (exercise.metrics.qualified ?? 0) >= 1;
       return {
         labels,
         activeIndex: qualified ? 2 : 1,
-        badgeText: qualified ? "回正换边" : "保持拉伸",
+        badgeText: qualified ? b.returnSwitch : b.holdStretch,
       };
     }
     if (exercise.phase === "returning") {
-      return { labels, activeIndex: 2, badgeText: "回正换边" };
+      return { labels, activeIndex: 2, badgeText: b.returnSwitch };
     }
     if (
       exercise.guidance !== "side-bend-wrong-side" &&
       (exercise.metrics.armRaised ?? 0) < 1
     ) {
-      return { labels, activeIndex: 0, badgeText: "先举外侧臂" };
+      return { labels, activeIndex: 0, badgeText: b.raiseOuterArm };
     }
     return { labels, activeIndex: 1, badgeText: targetLabel };
   }
 
   if (exercise.exerciseId === "neck-tilt") {
-    const labels: readonly [string, string, string] = ["头肩回正", "侧歪保持", "回正换边"];
-    const targetLabel = (exercise.metrics.targetSide ?? -1) < 0 ? "向左歪头" : "向右歪头";
+    const labels = oc.stepLabels.neckTilt;
+    const targetLabel =
+      (exercise.metrics.targetSide ?? -1) < 0 ? b.tiltLeft : b.tiltRight;
     if (exercise.phase === "framing") {
       return {
         labels,
         activeIndex: -1,
         badgeText:
-          exercise.guidance === "neck-tilt-keep-shoulders" ? "双肩放平" : "露出头与肩",
+          exercise.guidance === "neck-tilt-keep-shoulders"
+            ? oc.neckTiltKeepShoulders
+            : b.showHeadShoulders,
       };
     }
     if (exercise.phase === "calibrating") {
-      return { labels, activeIndex: -1, badgeText: "坐正校准" };
+      return { labels, activeIndex: -1, badgeText: b.sitCalibrate };
     }
     if (exercise.phase === "holding") {
       const qualified = (exercise.metrics.qualified ?? 0) >= 1;
       return {
         labels,
         activeIndex: qualified ? 2 : 1,
-        badgeText: qualified ? "回正换边" : "保持拉伸",
+        badgeText: qualified ? b.returnSwitch : b.holdStretch,
       };
     }
     if (exercise.phase === "returning") {
-      return { labels, activeIndex: 2, badgeText: "回正换边" };
+      return { labels, activeIndex: 2, badgeText: b.returnSwitch };
     }
     return { labels, activeIndex: 1, badgeText: targetLabel };
   }
 
   if (exercise.exerciseId === "punch-bag") {
-    const labels: readonly [string, string, string] = ["抬拳就绪", "击打沙袋", "拉回连击"];
+    const labels = oc.stepLabels.punch;
     const combo = Math.round(exercise.metrics.combo ?? 0);
     if (exercise.phase === "framing") {
       return {
@@ -2504,45 +2515,45 @@ function getExerciseStepSpec(exercise: ExerciseOverlayContext): ExerciseStepSpec
         activeIndex: -1,
         badgeText:
           exercise.guidance === "punch-guard-up"
-            ? "抬高拳头"
+            ? oc.punchRaiseFists
             : exercise.guidance === "frame-wrists"
-              ? "举拳入镜"
-              : "露出双肩",
+              ? oc.punchShowFist
+              : oc.punchShowShoulders,
       };
     }
     if (exercise.phase === "awaiting-guard") {
-      return { labels, activeIndex: 0, badgeText: "激活沙袋" };
+      return { labels, activeIndex: 0, badgeText: oc.punchActivateBag };
     }
     if (exercise.phase === "retracting") {
-      return { labels, activeIndex: 2, badgeText: "拉回再打" };
+      return { labels, activeIndex: 2, badgeText: oc.punchRetract };
     }
     return {
       labels,
       activeIndex: 1,
-      badgeText: combo >= 2 ? `连击 x${combo}` : "自由出拳",
+      badgeText: combo >= 2 ? oc.punchComboBadge(combo) : oc.punchFreePunch,
     };
   }
 
-  const labels: readonly [string, string, string] = ["1 下蹲", "2 蹲底", "3 站直"];
+  const labels = oc.stepLabels.squat;
   if (exercise.phase === "framing") {
     const missingHips = (exercise.metrics.missingHips ?? 0) >= 1;
     const missingKnees = (exercise.metrics.missingKnees ?? 0) >= 1;
     return {
       labels,
       activeIndex: -1,
-      badgeText: !missingHips && missingKnees ? "露出膝盖" : "露出肩髋膝",
+      badgeText: !missingHips && missingKnees ? b.showKnees : b.showSquatBody,
     };
   }
   if (exercise.phase === "calibrating") {
-    return { labels, activeIndex: -1, badgeText: "站直校准" };
+    return { labels, activeIndex: -1, badgeText: b.standCalibrate };
   }
   if (exercise.phase === "bottom") {
-    return { labels, activeIndex: 1, badgeText: "蹲底到位 ✓" };
+    return { labels, activeIndex: 1, badgeText: b.squatBottom };
   }
   if (exercise.phase === "ascending" && (exercise.metrics.reachedBottom ?? 0) >= 1) {
-    return { labels, activeIndex: 2, badgeText: "起身站直" };
+    return { labels, activeIndex: 2, badgeText: b.standUp };
   }
-  return { labels, activeIndex: 0, badgeText: "屈髋下蹲" };
+  return { labels, activeIndex: 0, badgeText: b.squatDown };
 }
 
 function drawExerciseStepBar(
@@ -2803,42 +2814,51 @@ function drawVirtualPoseGuideCard(
     ctx.fill();
   }
 
+  const ocMeter = getOverlayCopy();
+  const m = ocMeter.meter;
   const punchCombo = Math.round(exercise.metrics.combo ?? 0);
+  const pct = Math.round(meterValue * 100);
   const caption =
     exercise.phase === "calibrating"
-      ? `校准 ${Math.round(meterValue * 100)}%`
+      ? m.calibrating(pct)
       : exercise.phase === "awaiting-close"
-        ? `合拢起手 ${Math.round(meterValue * 100)}%`
+        ? m.chestClose(pct)
         : exercise.phase === "awaiting-guard"
-          ? `激活沙袋 ${Math.round(meterValue * 100)}%`
+          ? m.activateBag(pct)
           : exercise.phase === "framing"
-            ? "先对齐参考框"
+            ? m.alignBox
             : exercise.exerciseId === "punch-bag"
               ? exercise.phase === "retracting"
-                ? "拉回再打"
+                ? ocMeter.punchRetract
                 : punchCombo >= 2
-                  ? `连击 x${punchCombo} · ${exercise.reps}/${exercise.targetReps}拳`
-                  : `左右均可 · ${exercise.reps}/${exercise.targetReps}拳`
+                  ? m.punchComboReps(punchCombo, exercise.reps, exercise.targetReps)
+                  : m.punchEitherReps(exercise.reps, exercise.targetReps)
               : tone === "return"
                 ? exercise.exerciseId === "squat"
-                  ? "站直回位 +1"
+                  ? m.standReturn
                   : exercise.exerciseId === "chest-open"
-                    ? "收拢回位"
+                    ? m.chestReturn
                     : exercise.exerciseId === "side-bend" ||
                         exercise.exerciseId === "neck-tilt"
-                      ? "回正换边"
-                      : "落回基线 +1"
+                      ? m.returnSwitch
+                      : m.baselineReturn
                 : tone === "success"
                   ? isHoldActive
-                    ? `保持住 ${Math.round(meterValue * 100)}%`
-                    : "动作到位 ✓"
+                    ? m.holdPct(pct)
+                    : m.poseReached
                   : exercise.exerciseId === "chest-open"
-                    ? `扩胸幅度 ${Math.round(meterValue * 100)}%`
+                    ? m.chestOpenPct(pct)
                     : exercise.exerciseId === "side-bend"
-                      ? `侧弯 ${Math.round(Math.max(0, exercise.metrics.towardTargetBend ?? 0))}° / ${Math.round(exercise.metrics.targetBendDeg ?? 12)}°`
+                      ? m.sideBendDeg(
+                          Math.round(Math.max(0, exercise.metrics.towardTargetBend ?? 0)),
+                          Math.round(exercise.metrics.targetBendDeg ?? 12),
+                        )
                       : exercise.exerciseId === "neck-tilt"
-                        ? `歪头 ${Math.round(Math.max(0, exercise.metrics.towardTargetRoll ?? 0))}° / ${Math.round(exercise.metrics.targetRollDeg ?? 15)}°`
-                        : `进度 ${Math.round(meterValue * 100)}%`;
+                        ? m.neckTiltDeg(
+                            Math.round(Math.max(0, exercise.metrics.towardTargetRoll ?? 0)),
+                            Math.round(exercise.metrics.targetRollDeg ?? 15),
+                          )
+                        : m.progressPct(pct);
 
   ctx.fillStyle = "rgba(226, 232, 240, 0.82)";
   ctx.font = `600 ${w < 115 ? 9.5 : 10}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
@@ -3718,8 +3738,9 @@ function drawCenterFramingGuide(
   ctx.font = '700 12px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  const ocAlign = getOverlayCopy();
   ctx.fillText(
-    exerciseId === "squat" ? "请退后让肩、髋、膝进入参考框" : "请将头肩对准参考框",
+    exerciseId === "squat" ? ocAlign.alignSquatFrame : ocAlign.alignUpperFrame,
     cx,
     cy + boxH * 0.38,
   );

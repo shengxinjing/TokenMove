@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 const DOUYIN_HANDLE = "itdasheng";
 
 async function copyText(text: string): Promise<boolean> {
@@ -56,7 +58,9 @@ export function initAuthorModal(): void {
     }
     copyBtn.classList.toggle("is-copied", copied);
     if (copyLabel) {
-      copyLabel.textContent = copied ? "已复制" : "复制抖音号";
+      copyLabel.textContent = copied
+        ? t("author.copied")
+        : t("author.copyDouyin");
     }
   };
 

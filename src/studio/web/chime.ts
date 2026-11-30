@@ -84,12 +84,19 @@ function scheduleTone(
 }
 
 export function playStepChime(
-  kind: "step" | "stroke" | "rep",
+  kind: "tick" | "step" | "stroke" | "rep",
   stepIndex = 1,
 ): void {
   try {
     const ctx = getSharedAudioContext();
     if (!ctx) {
+      return;
+    }
+
+    if (kind === "tick") {
+      // Crisp, lightweight per-rep confirmation ping so rapid reps stay pleasant.
+      scheduleTone(ctx, 783.99, 0, 0.09, 0.085);
+      scheduleTone(ctx, 1046.5, 0.035, 0.1, 0.065);
       return;
     }
 

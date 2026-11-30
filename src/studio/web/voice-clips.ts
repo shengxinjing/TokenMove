@@ -1,4 +1,7 @@
 import type { ExerciseId } from "./exercises/types.js";
+import type { Locale } from "./i18n.js";
+
+export const VOICE_ASSET_VERSION = "20261130-v2";
 
 export type VoiceClipId =
   | "start-overhead-reach"
@@ -156,12 +159,13 @@ export const VOICE_CLIP_FILENAMES: ReadonlySet<string> = new Set(
   VOICE_CLIP_DEFINITIONS.map((clip) => clip.filename),
 );
 
-const ROTATING_REP_CHEERS: readonly VoiceClipId[] = [
+export const VOICE_CHEER_INTERVAL = 5;
+
+const MILESTONE_REP_CHEERS: readonly VoiceClipId[] = [
   "rep-cheer-1",
   "rep-cheer-2",
   "rep-cheer-3",
   "rep-cheer-4",
-  "rep-cheer-5",
 ];
 
 const COMPLETION_CLIPS: readonly VoiceClipId[] = ["complete-1", "complete-2"];
@@ -182,6 +186,128 @@ export function resolveVoiceClipUrl(
     }
   }
   return getVoiceClipUrl(id);
+}
+
+export function resolveVersionedVoiceClipUrl(
+  id: VoiceClipId,
+  moduleUrl?: string,
+): string {
+  const baseUrl = resolveVoiceClipUrl(id, moduleUrl);
+  const sep = baseUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${sep}v=${VOICE_ASSET_VERSION}`;
+}
+
+const VOICE_TEXT_BY_CLIP_ZH: Readonly<Record<VoiceClipId, string>> = Object.fromEntries(
+  VOICE_CLIP_DEFINITIONS.map((clip) => [clip.id, clip.text]),
+) as Record<VoiceClipId, string>;
+
+export const LOCALIZED_VOICE_SCRIPTS: Readonly<
+  Record<Locale, Readonly<Record<VoiceClipId, string>>>
+> = {
+  zh: VOICE_TEXT_BY_CLIP_ZH,
+  en: {
+    "start-overhead-reach":
+      "Starting overhead reach. Raise both hands overhead, hold one second, and lower. Twenty reps, let's go!",
+    "start-squat":
+      "Starting bodyweight squats. Step back slightly, squat down and stand tall. Twenty reps, you got this!",
+    "start-shoulder-shrug":
+      "Starting shoulder shrugs. Lift both shoulders toward your ears and relax down slowly. Twenty reps!",
+    "start-neck-write":
+      "Starting chin trace Mi. Center yourself first, then follow the lit directions slowly. Ten reps!",
+    "start-chest-open":
+      "Starting W-shape chest opens. Bring hands together at chest height, then open wide. Twenty reps, let's go!",
+    "start-side-bend":
+      "Starting seated side bends. Raise your outer arm overhead and alternate side stretches. Twenty reps, nice and slow!",
+    "start-neck-tilt":
+      "Starting neck side tilts. Keep shoulders level and gently tilt side to side. Twenty reps to relax your neck!",
+    "start-punch-bag":
+      "Starting virtual punch bag. Raise your fists and punch freely at the bag on screen. Twenty hits, let it out!",
+    "rep-first": "First one done, great rhythm!",
+    "rep-neck-first": "First Mi complete, nice and steady!",
+    "rep-halfway": "Halfway there, keep it up!",
+    "rep-last": "Last one, finish strong!",
+    "rep-cheer-1": "Nice work, keep going!",
+    "rep-cheer-2": "Clean form, you got this!",
+    "rep-cheer-3": "Great pace, stay steady!",
+    "rep-cheer-4": "Looking great!",
+    "rep-cheer-5": "Awesome, keep moving!",
+    "complete-1":
+      "Awesome job! Workout complete. Your shoulders feel lighter already, back to coding!",
+    "complete-2":
+      "All done! Great break, you are recharged and ready to go!",
+  },
+  ja: {
+    "start-overhead-reach":
+      "デスク挙手ストレッチを始めます。両手を頭上に上げて一秒キープ、ゆっくり下ろしましょう。二十回です！",
+    "start-squat":
+      "スクワットを始めます。少し下がって、しゃがんでしっかり立ち上がりましょう。二十回、ファイト！",
+    "start-shoulder-shrug":
+      "肩すくめリラックスを始めます。両肩を耳へ引き上げて、ゆっくり下ろします。二十回いきましょう！",
+    "start-neck-write":
+      "あごで米の字を描きます。まず正面で校正し、光る方向へゆっくり動かしましょう。十回です！",
+    "start-chest-open":
+      "W 字胸開きストレッチを始めます。胸の前で手を合わせてから左右に大きく開きます。二十回いきましょう！",
+    "start-side-bend":
+      "座位体側ストレッチを始めます。腕を頭上に上げて、左右交互にゆっくり倒しましょう。二十回です！",
+    "start-neck-tilt":
+      "左右首傾げストレッチを始めます。肩を水平に保ち、左右へやさしく傾けましょう。二十回でリフレッシュ！",
+    "start-punch-bag":
+      "バーチャルサンドバッグを始めます。拳を上げて画面のバッグを自由にパンチ！二十発、ストレス発散！",
+    "rep-first": "いいリズムです！",
+    "rep-neck-first": "一回目完了、とても安定しています！",
+    "rep-halfway": "もう半分です、その調子！",
+    "rep-last": "ラスト一回、がんばって！",
+    "rep-cheer-1": "ナイス！続けましょう！",
+    "rep-cheer-2": "きれいなフォームです、ファイト！",
+    "rep-cheer-3": "順調です、そのまま！",
+    "rep-cheer-4": "とてもいい調子です！",
+    "rep-cheer-5": "いいですね、あと少し！",
+    "complete-1":
+      "お疲れさまでした！運動完了です。肩も首もすっきり、また快適にコードを進めましょう！",
+    "complete-2":
+      "全部完了しました！しっかりリフレッシュできましたね、フルパワーで再開しましょう！",
+  },
+  ko: {
+    "start-overhead-reach":
+      "데스크 만세 스트레칭을 시작합니다. 양손을 머리 위로 들어 일 초 멈췄다 내리세요. 총 스무 번, 출발!",
+    "start-squat":
+      "스쿼트를 시작합니다. 조금 뒤로 서서 앉았다 완전히 일어서세요. 총 스무 번, 파이팅!",
+    "start-shoulder-shrug":
+      "어깨 으쓱 릴랙스를 시작합니다. 양어깨를 귀 쪽으로 올렸다 천천히 내리세요. 총 스무 번!",
+    "start-neck-write":
+      "턱으로 미 자 쓰기를 시작합니다. 정면 보정 후 불 켜진 방향을 천천히 따라가세요. 총 열 번!",
+    "start-chest-open":
+      "W자 가슴 열기를 시작합니다. 가슴 앞에서 양손을 모았다 양옆으로 시원하게 여세요. 총 스무 번!",
+    "start-side-bend":
+      "앉아서 옆구리 늘리기를 시작합니다. 팔을 머리 위로 들고 좌우 번갈아 천천히 기울이세요. 총 스무 번!",
+    "start-neck-tilt":
+      "좌우 목 기울이기를 시작합니다. 양어깨를 수평으로 두고 부드럽게 좌우로 기울이세요. 총 스무 번!",
+    "start-punch-bag":
+      "가상 샌드백 펀치를 시작합니다. 주먹을 들고 화면의 샌드백을 자유롭게 치세요. 스무 타, 스트레스 해소!",
+    "rep-first": "첫 회 완료, 리듬이 아주 좋아요!",
+    "rep-neck-first": "첫 미 자 완료, 아주 안정적이에요!",
+    "rep-halfway": "벌써 절반 넘었어요, 계속 가요!",
+    "rep-last": "마지막 한 번, 힘내세요!",
+    "rep-cheer-1": "좋아요, 계속 이어가요!",
+    "rep-cheer-2": "자세가 아주 좋아요, 파이팅!",
+    "rep-cheer-3": "잘하고 있어요, 그대로 유지!",
+    "rep-cheer-4": "컨디션 최고예요!",
+    "rep-cheer-5": "멋져요, 조금만 더!",
+    "complete-1":
+      "수고했어요! 운동 완료입니다. 어깨와 목이 한결 가벼워졌으니 다시 즐겁게 코딩하세요!",
+    "complete-2":
+      "모두 완료했습니다! 알차게 리프레시했으니 에너지 가득 채우고 출발해요!",
+  },
+};
+
+export function getLocalizedVoiceScript(
+  clipId: VoiceClipId,
+  locale: Locale,
+): string {
+  return (
+    LOCALIZED_VOICE_SCRIPTS[locale]?.[clipId] ??
+    LOCALIZED_VOICE_SCRIPTS.en[clipId]
+  );
 }
 
 export function getStartClipId(exerciseId: ExerciseId): VoiceClipId {
@@ -205,25 +331,27 @@ export function getStartClipId(exerciseId: ExerciseId): VoiceClipId {
   }
 }
 
+export function isRepVoiceMilestone(reps: number, targetReps: number): boolean {
+  return reps > 0 && reps < targetReps && reps % VOICE_CHEER_INTERVAL === 0;
+}
+
 export function pickRepCheerClip(
-  exerciseId: ExerciseId,
+  _exerciseId: ExerciseId,
   reps: number,
   targetReps: number,
 ): VoiceClipId | null {
-  if (reps <= 0 || reps >= targetReps) {
+  if (!isRepVoiceMilestone(reps, targetReps)) {
     return null;
   }
-  if (reps === targetReps - 1) {
-    return "rep-last";
-  }
-  if (reps === 1) {
-    return exerciseId === "neck-write" ? "rep-neck-first" : "rep-first";
-  }
-  if (targetReps >= 6 && reps === Math.floor(targetReps / 2)) {
+  if (
+    targetReps >= VOICE_CHEER_INTERVAL * 2 &&
+    reps === Math.floor(targetReps / 2)
+  ) {
     return "rep-halfway";
   }
-  const index = (reps - 2) % ROTATING_REP_CHEERS.length;
-  return ROTATING_REP_CHEERS[index] ?? "rep-cheer-1";
+  const milestoneIndex = Math.floor(reps / VOICE_CHEER_INTERVAL) - 1;
+  const index = milestoneIndex % MILESTONE_REP_CHEERS.length;
+  return MILESTONE_REP_CHEERS[index] ?? "rep-cheer-1";
 }
 
 export function pickCompletionClip(completionCount: number): VoiceClipId {

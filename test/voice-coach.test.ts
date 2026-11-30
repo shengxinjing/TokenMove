@@ -8,11 +8,13 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createStudioServer } from "../src/studio/server.js";
 import {
+  VOICE_CHEER_INTERVAL,
   VOICE_CLIP_DEFINITIONS,
   VOICE_CLIP_FILENAMES,
   getPreloadClipsForExercise,
   getStartClipId,
   getVoiceClipUrl,
+  isRepVoiceMilestone,
   pickCompletionClip,
   pickRepCheerClip,
 } from "../src/studio/web/voice-clips.js";
@@ -96,39 +98,56 @@ test("voice clip selection covers all exercises, milestones, cheers, and preload
   assert.equal(getStartClipId("neck-tilt"), "start-neck-tilt");
   assert.equal(getStartClipId("punch-bag"), "start-punch-bag");
 
-  assert.equal(pickRepCheerClip("overhead-reach", 0, 8), null);
-  assert.equal(pickRepCheerClip("overhead-reach", 8, 8), null);
-  assert.equal(pickRepCheerClip("overhead-reach", 1, 8), "rep-first");
-  assert.equal(pickRepCheerClip("overhead-reach", 2, 8), "rep-cheer-1");
-  assert.equal(pickRepCheerClip("overhead-reach", 4, 8), "rep-halfway");
-  assert.equal(pickRepCheerClip("overhead-reach", 7, 8), "rep-last");
+  assert.equal(VOICE_CHEER_INTERVAL, 5);
 
-  assert.equal(pickRepCheerClip("neck-write", 1, 3), "rep-neck-first");
-  assert.equal(pickRepCheerClip("neck-write", 2, 3), "rep-last");
-  assert.equal(pickRepCheerClip("neck-write", 3, 3), null);
+  // Voice cheers trigger only on multiples of 5 strictly before targetReps.
+  for (let rep = 0; rep <= 20; rep += 1) {
+    const expectedMilestone = rep === 5 || rep === 10 || rep === 15;
+    assert.equal(isRepVoiceMilestone(rep, 20), expectedMilestone);
+    const clip = pickRepCheerClip("punch-bag", rep, 20);
+    if (rep === 5) {
+      assert.equal(clip, "rep-cheer-1");
+    } else if (rep === 10) {
+      assert.equal(clip, "rep-halfway");
+    } else if (rep === 15) {
+      assert.equal(clip, "rep-cheer-3");
+    } else {
+      assert.equal(clip, null);
+    }
+  }
+
+  for (let rep = 0; rep <= 10; rep += 1) {
+    const clip = pickRepCheerClip("neck-write", rep, 10);
+    assert.equal(clip, rep === 5 ? "rep-halfway" : null);
+  }
+
+  assert.equal(pickRepCheerClip("overhead-reach", 5, 25), "rep-cheer-1");
+  assert.equal(pickRepCheerClip("overhead-reach", 10, 25), "rep-cheer-2");
+  assert.equal(pickRepCheerClip("overhead-reach", 15, 25), "rep-cheer-3");
+  assert.equal(pickRepCheerClip("overhead-reach", 20, 25), "rep-cheer-4");
 
   assert.equal(pickCompletionClip(0), "complete-1");
   assert.equal(pickCompletionClip(1), "complete-2");
   assert.equal(pickCompletionClip(2), "complete-1");
   assert.equal(pickCompletionClip(-1), "complete-2");
 
-  const preload = getPreloadClipsForExercise("neck-write", 3);
+  const preload = getPreloadClipsForExercise("neck-write", 10);
   assert.deepEqual(preload, [
     "start-neck-write",
-    "rep-neck-first",
-    "rep-last",
+    "rep-halfway",
     "complete-1",
     "complete-2",
   ]);
 
-  const chestPreload = getPreloadClipsForExercise("chest-open", 20);
-  assert.ok(chestPreload.includes("start-chest-open"));
-  assert.ok(chestPreload.includes("rep-first"));
-  assert.ok(chestPreload.includes("rep-halfway"));
-  assert.ok(chestPreload.includes("rep-last"));
-  assert.ok(chestPreload.includes("rep-cheer-1"));
-  assert.ok(chestPreload.includes("complete-1"));
-  assert.ok(chestPreload.includes("complete-2"));
+  const punchPreload = getPreloadClipsForExercise("punch-bag", 20);
+  assert.deepEqual(punchPreload, [
+    "start-punch-bag",
+    "rep-cheer-1",
+    "rep-halfway",
+    "rep-cheer-3",
+    "complete-1",
+    "complete-2",
+  ]);
 
   assert.equal(getVoiceClipUrl("start-neck-write"), "/audio/start-neck-write.mp3");
   assert.equal(VOICE_CLIP_FILENAMES.size, VOICE_CLIP_DEFINITIONS.length);
@@ -218,7 +237,7 @@ test("bare tokenmove CLI starts Pose Studio by default and reuses an already-run
   });
 
   t.after(() => {
-    if (!child.killed) {
+    if (child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");
     }
   });
@@ -278,13 +297,25 @@ test("bare tokenmove CLI starts Pose Studio by default and reuses an already-run
   );
   assert.equal(voiceRes.status, 200);
 
-  // Stop first instance cleanly
-  const exitPromise = new Promise<number | null>((resolve) => {
-    child.once("exit", (code) => resolve(code));
+  // Stop first instance cleanly.
+  // On Windows, child.kill("SIGTERM") terminates via TerminateProcess without
+  // delivering a catchable POSIX signal, so exit emits (code: null, signal: "SIGTERM").
+  const exitPromise = new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>((resolve) => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
   });
   child.kill("SIGTERM");
-  const exitCode = await exitPromise;
-  assert.equal(exitCode, 0);
+  const exitResult = await exitPromise;
+  if (process.platform === "win32") {
+    assert.ok(
+      exitResult.code === 0 || exitResult.signal === "SIGTERM",
+      `Expected exit code 0 or SIGTERM termination on Windows, got code=${exitResult.code} signal=${exitResult.signal}`,
+    );
+  } else {
+    assert.equal(exitResult.code, 0);
+  }
 
   // 2. When a TokenMove server is already listening on the port (with an active break),
   // bare `tokenmove --port <port>` detects it, prints the active break URL, and exits 0.

@@ -9,6 +9,7 @@ import {
   startCamera,
 } from "./camera.js";
 import { playCompletionChime, playPunchImpact, playStepChime } from "./chime.js";
+import { isRepVoiceMilestone } from "./voice-clips.js";
 import {
   EXERCISE_CATALOG,
   type ExerciseDefinition,
@@ -22,6 +23,20 @@ import {
   formatSessionGuidance,
   resolveExerciseVisualTone,
 } from "./hud.js";
+import {
+  type Locale,
+  type UiCopyKey,
+  applyDomTranslations,
+  initLocale,
+  normalizeLocale,
+  onLocaleChange,
+  setLocale,
+  t,
+} from "./i18n.js";
+import {
+  getExerciseGroupCopy,
+  getLocalizedExercise,
+} from "./i18n-exercises.js";
 import {
   clearPoseOverlay,
   createExerciseOverlayVisualState,
@@ -119,6 +134,7 @@ const mobileLiveHudEl = optionalGetElement<HTMLDivElement>("mobile-live-hud");
 const mobileLiveExerciseEl = optionalGetElement<HTMLSpanElement>("mobile-live-exercise");
 const mobileLiveRepsEl = optionalGetElement<HTMLSpanElement>("mobile-live-reps");
 const staticHomeLinkEl = optionalGetElement<HTMLAnchorElement>("static-home-link");
+const langSelectEl = optionalGetElement<HTMLSelectElement>("lang-select");
 const cameraFlipBtnEl = optionalGetElement<HTMLButtonElement>("camera-flip-btn");
 const daemonStatusBadgeEl = mustGetElement<HTMLSpanElement>("daemon-status-badge");
 const modeBadgeEl = mustGetElement<HTMLSpanElement>("mode-badge");
@@ -204,8 +220,22 @@ let scheduleDirty = false;
 let settingsSaving = false;
 let scheduleFeedbackText = "";
 let scheduleFeedbackTone: "neutral" | "success" | "error" = "neutral";
-let staleUrlNotice: string | null = null;
+let staleUrlNotice:
+  | { kind: "replaced"; breakId: string }
+  | { kind: "expired" }
+  | null = null;
 let hasCustomIdleDesc = false;
+let lastSessionSnapshot: SessionSnapshot | null = null;
+let lastCompletedSummary: {
+  exerciseId: ExerciseId;
+  reps: number;
+  targetReps: number;
+  seconds: number;
+} | null = null;
+let lastSummaryNoteState: {
+  key: UiCopyKey;
+  vars?: Readonly<Record<string, string | number>>;
+} | null = null;
 let statusRefreshSeq = 0;
 let lastCompletionRun = 0;
 let pendingRetryBreakId: string | null = null;
@@ -226,11 +256,34 @@ function isTriggerMode(value: unknown): value is TriggerMode {
   return value === "token" || value === "interval" || value === "hybrid";
 }
 
+function getStaleUrlNoticeText(): string | null {
+  if (!staleUrlNotice) {
+    return null;
+  }
+  if (staleUrlNotice.kind === "replaced") {
+    return t("msg.staleReplaced", { breakId: staleUrlNotice.breakId });
+  }
+  return t("msg.staleExpired");
+}
+
+function setSummaryNote(
+  key: UiCopyKey | null,
+  vars?: Readonly<Record<string, string | number>>,
+): void {
+  if (!key) {
+    lastSummaryNoteState = null;
+    summaryNoteEl.textContent = "";
+    return;
+  }
+  lastSummaryNoteState = vars ? { key, vars } : { key };
+  summaryNoteEl.textContent = t(key, vars);
+}
+
 function getIdleStartButtonLabel(): string {
   if (daemonMode && activeBreakId === null) {
-    return "主动开始运动";
+    return t("btn.startProactive");
   }
-  return "开始摄像头验证";
+  return t("btn.startVerify");
 }
 
 function updateStartButtonIdleLabel(): void {
@@ -241,34 +294,37 @@ function updateStartButtonIdleLabel(): void {
 
 function updateModeBadge(): void {
   if (isStaticRuntime) {
-    modeBadgeEl.textContent = "网页/手机版 · 本地离线推理";
+    modeBadgeEl.textContent = t("mode.static");
     modeBadgeEl.classList.remove("badge-break");
     modeBadgeEl.title = "";
     return;
   }
-  if (staleUrlNotice !== null) {
+  const staleText = getStaleUrlNoticeText();
+  if (staleText !== null) {
     if (activeBreakId) {
-      modeBadgeEl.textContent = `原通知已过期 · 核销编号: ${activeBreakId}`;
+      modeBadgeEl.textContent = t("mode.staleWithActive", {
+        breakId: activeBreakId,
+      });
       modeBadgeEl.classList.add("badge-break");
     } else {
-      modeBadgeEl.textContent = "通知编号已过期（仅本地练习）";
+      modeBadgeEl.textContent = t("mode.staleLocalOnly");
       modeBadgeEl.classList.remove("badge-break");
     }
-    modeBadgeEl.title = staleUrlNotice;
+    modeBadgeEl.title = staleText;
   } else if (activeBreakId) {
-    modeBadgeEl.textContent = `核销编号: ${activeBreakId}`;
+    modeBadgeEl.textContent = t("mode.activeBreak", { breakId: activeBreakId });
     modeBadgeEl.classList.add("badge-break");
     modeBadgeEl.title = "";
   } else if (rawBreakId !== null) {
-    modeBadgeEl.textContent = "原型模式（breakId 无效，仅本地完成）";
+    modeBadgeEl.textContent = t("mode.invalidBreak");
     modeBadgeEl.classList.remove("badge-break");
     modeBadgeEl.title = "";
   } else if (daemonMode) {
-    modeBadgeEl.textContent = "Daemon 已连接";
+    modeBadgeEl.textContent = t("mode.daemonConnected");
     modeBadgeEl.classList.remove("badge-break");
     modeBadgeEl.title = "";
   } else {
-    modeBadgeEl.textContent = "原型模式（仅本地核验）";
+    modeBadgeEl.textContent = t("mode.prototype");
     modeBadgeEl.classList.remove("badge-break");
     modeBadgeEl.title = "";
   }
@@ -276,13 +332,13 @@ function updateModeBadge(): void {
 
 function formatRemainingMinutesLabel(ms: number): string {
   if (ms <= 0) {
-    return "已到期";
+    return t("daemon.dueNow");
   }
   if (ms < 60_000) {
-    return "剩余 < 1 分钟";
+    return t("daemon.lessThanMin");
   }
   const mins = Math.ceil(ms / 60_000);
-  return `剩余约 ${mins} 分钟`;
+  return t("daemon.remainingMins", { mins });
 }
 
 function updateDaemonStatusBadge(): void {
@@ -297,32 +353,38 @@ function updateDaemonStatusBadge(): void {
 
   if (phaseText === "CHARGING") {
     if (daemonTriggerMode === "interval") {
-      const remainingText =
+      const remaining =
         daemonIntervalRemainingMs !== null
           ? formatRemainingMinutesLabel(daemonIntervalRemainingMs)
-          : "计时中";
-      daemonStatusBadgeEl.textContent = `定时提醒 · ${remainingText}`;
+          : t("daemon.timing");
+      daemonStatusBadgeEl.textContent = t("daemon.intervalStatus", { remaining });
     } else if (daemonTriggerMode === "hybrid") {
-      const remainingText =
+      const remaining =
         daemonIntervalRemainingMs !== null
           ? ` · ${formatRemainingMinutesLabel(daemonIntervalRemainingMs)}`
           : "";
-      daemonStatusBadgeEl.textContent = `混合提醒 · ${pctText}${remainingText}`;
+      daemonStatusBadgeEl.textContent = t("daemon.hybridStatus", {
+        pct: pctText,
+        remaining,
+      });
     } else {
-      daemonStatusBadgeEl.textContent = `守护进程 · 充能 ${pctText}`;
+      daemonStatusBadgeEl.textContent = t("daemon.tokenStatus", { pct: pctText });
     }
   } else if (phaseText === "COOLDOWN") {
     if (daemonTriggerMode === "hybrid" && daemonIntervalRemainingMs !== null) {
-      const remainingText = formatRemainingMinutesLabel(daemonIntervalRemainingMs);
       daemonStatusBadgeEl.textContent =
-        remainingText === "已到期"
-          ? "冷却中 · 定时已到期"
-          : `冷却中 · 定时${remainingText}`;
+        daemonIntervalRemainingMs <= 0
+          ? t("daemon.cooldownDue")
+          : t("daemon.cooldownInterval", {
+              remaining: formatRemainingMinutesLabel(daemonIntervalRemainingMs),
+            });
     } else if (
       daemonTriggerMode === "interval" &&
       daemonIntervalRemainingMs !== null
     ) {
-      daemonStatusBadgeEl.textContent = `冷却中 · ${formatRemainingMinutesLabel(daemonIntervalRemainingMs)}`;
+      daemonStatusBadgeEl.textContent = t("daemon.cooldownSimple", {
+        remaining: formatRemainingMinutesLabel(daemonIntervalRemainingMs),
+      });
     } else {
       daemonStatusBadgeEl.textContent =
         pctRounded !== null ? `COOLDOWN · ${pctRounded}%` : "COOLDOWN";
@@ -330,7 +392,7 @@ function updateDaemonStatusBadge(): void {
   } else if (phaseText === "DUE") {
     daemonStatusBadgeEl.textContent =
       daemonTriggerMode === "interval"
-        ? "DUE · 定时到期"
+        ? t("daemon.dueInterval")
         : pctRounded !== null
           ? `DUE · ${pctRounded}%`
           : "DUE";
@@ -355,8 +417,8 @@ function updateDaemonStatusBadge(): void {
 function updateSnoozeButtonVisibility(): void {
   snoozeBtnEl.textContent =
     daemonSnoozeMinutes !== null
-      ? `稍后 ${daemonSnoozeMinutes} 分钟`
-      : "稍后提醒";
+      ? t("btn.snoozeMinutes", { minutes: daemonSnoozeMinutes })
+      : t("btn.snooze");
   const canSnooze =
     daemonMode &&
     activeBreakId !== null &&
@@ -380,25 +442,19 @@ function parseIntervalMinutes(raw: string): number | null {
 }
 
 function formatScheduleSummary(): string {
-  const fallbackNote =
-    daemonPresenceMode === "manual-fallback"
-      ? "（自动在座检测受限，支持手动打卡）"
-      : "";
+  const note =
+    daemonPresenceMode === "manual-fallback" ? t("schedule.fallbackNote") : "";
   if (daemonTriggerMode === "interval") {
-    const base =
-      daemonIntervalMinutes !== null
-        ? `当前：定时间隔 · 每 ${daemonIntervalMinutes} 分钟`
-        : "当前：定时间隔";
-    return `${base}${fallbackNote}`;
+    return daemonIntervalMinutes !== null
+      ? t("schedule.currentInterval", { minutes: daemonIntervalMinutes, note })
+      : t("schedule.currentIntervalPlain", { note });
   }
   if (daemonTriggerMode === "hybrid") {
-    const base =
-      daemonIntervalMinutes !== null
-        ? `当前：混合触发 · Token 满额或每 ${daemonIntervalMinutes} 分钟`
-        : "当前：混合触发";
-    return `${base}${fallbackNote}`;
+    return daemonIntervalMinutes !== null
+      ? t("schedule.currentHybrid", { minutes: daemonIntervalMinutes, note })
+      : t("schedule.currentHybridPlain", { note });
   }
-  return `当前：按 Token 满额触发${fallbackNote}`;
+  return t("schedule.currentToken", { note });
 }
 
 function renderScheduleControls(): void {
@@ -457,7 +513,9 @@ function renderScheduleControls(): void {
 
   if (saveScheduleBtnEl) {
     saveScheduleBtnEl.disabled = settingsSaving;
-    saveScheduleBtnEl.textContent = settingsSaving ? "应用中..." : "应用设置";
+    saveScheduleBtnEl.textContent = settingsSaving
+      ? t("btn.applyingSchedule")
+      : t("btn.applySchedule");
   }
 
   if (scheduleFeedbackEl) {
@@ -511,9 +569,13 @@ function buildIdleDescription(detailMessage?: string): string {
   if (detailMessage !== undefined) {
     return detailMessage;
   }
-  const def = getExerciseDefinition(selectedExerciseId);
-  const baseDesc = `点击「${getIdleStartButtonLabel()}」后才会请求摄像头权限（仅视频，无音频）。${def.framingHint}。`;
-  return staleUrlNotice !== null ? `${staleUrlNotice} ${baseDesc}` : baseDesc;
+  const loc = getLocalizedExercise(selectedExerciseId);
+  const baseDesc = t("stage.idleDesc", {
+    btn: getIdleStartButtonLabel(),
+    hint: loc.framingHint,
+  });
+  const staleText = getStaleUrlNoticeText();
+  return staleText !== null ? `${staleText} ${baseDesc}` : baseDesc;
 }
 
 function applyDaemonScheduleFields(source: {
@@ -583,8 +645,7 @@ function applyDaemonStatus(status: DaemonStatusResponse): boolean {
     if (viewState === "idle") {
       stageDescEl.textContent = buildIdleDescription();
     } else if (viewState === "paused") {
-      stageDescEl.textContent =
-        "检测到标签页切换或最小化，已立即关闭摄像头并停止识别。切回后请手动点击重新开始。";
+      stageDescEl.textContent = t("msg.tabHidden");
     }
     return true;
   }
@@ -648,11 +709,10 @@ function applyDaemonStatus(status: DaemonStatusResponse): boolean {
   if (urlBreakId !== null && serverBreakId !== urlBreakId) {
     if (serverBreakId !== null) {
       activeBreakId = serverBreakId;
-      staleUrlNotice = `原通知编号已过期，已自动切换为当前待核销休息（${serverBreakId}）`;
+      staleUrlNotice = { kind: "replaced", breakId: serverBreakId };
     } else {
       activeBreakId = null;
-      staleUrlNotice =
-        "通知链接中的编号已过期或已核销（当前无待核销休息），现在练习不会重复核销。";
+      staleUrlNotice = { kind: "expired" };
     }
   } else if (urlBreakId === null) {
     activeBreakId = serverBreakId;
@@ -668,10 +728,11 @@ function applyDaemonStatus(status: DaemonStatusResponse): boolean {
   updateStartButtonIdleLabel();
   renderScheduleControls();
 
-  if (viewState === "idle" && (!hasCustomIdleDesc || staleUrlNotice !== null)) {
+  const staleText = getStaleUrlNoticeText();
+  if (viewState === "idle" && (!hasCustomIdleDesc || staleText !== null)) {
     stageDescEl.textContent = buildIdleDescription();
-  } else if (viewState === "paused" && staleUrlNotice !== null) {
-    stageDescEl.textContent = `${staleUrlNotice} 检测到标签页切换或最小化，已立即关闭摄像头并停止识别。切回后请手动点击重新开始。`;
+  } else if (viewState === "paused" && staleText !== null) {
+    stageDescEl.textContent = `${staleText} ${t("msg.tabHidden")}`;
   }
 
   return true;
@@ -912,7 +973,7 @@ async function saveScheduleSettings(): Promise<void> {
   if (draftTriggerMode !== "token") {
     const parsed = parseIntervalMinutes(draftIntervalMinutes);
     if (parsed === null) {
-      scheduleFeedbackText = "请输入 1 到 240 之间的整数分钟数。";
+      scheduleFeedbackText = t("schedule.invalidMinutes");
       scheduleFeedbackTone = "error";
       renderScheduleControls();
       return;
@@ -922,7 +983,7 @@ async function saveScheduleSettings(): Promise<void> {
   }
 
   settingsSaving = true;
-  scheduleFeedbackText = "正在保存设置...";
+  scheduleFeedbackText = t("schedule.saving");
   scheduleFeedbackTone = "neutral";
   renderScheduleControls();
 
@@ -950,7 +1011,7 @@ async function saveScheduleSettings(): Promise<void> {
         typeof result.error === "string" && result.error.length > 0
           ? result.error
           : `HTTP ${response.status}`;
-      scheduleFeedbackText = `设置保存失败：${errMsg}`;
+      scheduleFeedbackText = t("schedule.saveFailed", { error: errMsg });
       scheduleFeedbackTone = "error";
       return;
     }
@@ -984,16 +1045,18 @@ async function saveScheduleSettings(): Promise<void> {
       updateStartButtonIdleLabel();
     }
 
+    const effectiveMinutes =
+      daemonIntervalMinutes ?? nextIntervalMinutes ?? DEFAULT_INTERVAL_MINUTES;
     scheduleFeedbackText =
       daemonTriggerMode === "token"
-        ? "已切换为按 Token 满额触发。"
+        ? t("schedule.savedToken")
         : daemonTriggerMode === "hybrid"
-          ? `已切换为混合触发（Token 满额或每 ${daemonIntervalMinutes ?? nextIntervalMinutes ?? DEFAULT_INTERVAL_MINUTES} 分钟）。`
-          : `已切换为每 ${daemonIntervalMinutes ?? nextIntervalMinutes ?? DEFAULT_INTERVAL_MINUTES} 分钟定时提醒。`;
+          ? t("schedule.savedHybrid", { minutes: effectiveMinutes })
+          : t("schedule.savedInterval", { minutes: effectiveMinutes });
     scheduleFeedbackTone = "success";
   } catch {
     scheduleDirty = true;
-    scheduleFeedbackText = "设置保存超时或无法连接本地服务，请稍后重试。";
+    scheduleFeedbackText = t("schedule.saveTimeout");
     scheduleFeedbackTone = "error";
   } finally {
     window.clearTimeout(timerId);
@@ -1072,7 +1135,9 @@ function updateCameraFlipButton(): void {
     return;
   }
   const isRear = cameraFacingMode === "environment";
-  cameraFlipBtnEl.textContent = isRear ? "后置镜头" : "切换镜头";
+  cameraFlipBtnEl.textContent = isRear
+    ? t("topbar.flipRear")
+    : t("topbar.flipFront");
   cameraFlipBtnEl.classList.toggle("is-on", isRear);
   cameraFlipBtnEl.setAttribute("aria-pressed", isRear ? "true" : "false");
   cameraFlipBtnEl.disabled =
@@ -1121,7 +1186,7 @@ function buildOnTrackEndedHandler(
       currentAttemptId = null;
       currentSessionBreakId = null;
     }
-    setViewState("error", "摄像头连接已断开或权限被系统收回，请确认设备后重试。");
+    setViewState("error", t("msg.cameraDisconnected"));
   };
 }
 
@@ -1207,7 +1272,7 @@ async function toggleCameraFacingMode(): Promise<void> {
     const message =
       error instanceof CameraStartError
         ? error.message
-        : "切换摄像头失败，已安全释放摄像头，请重试。";
+        : t("msg.flipFailed");
     setViewState("error", message);
   } finally {
     runSignal?.removeEventListener("abort", onRunAbort);
@@ -1216,7 +1281,97 @@ async function toggleCameraFacingMode(): Promise<void> {
   }
 }
 
+function applyLocaleToUi(locale: Locale): void {
+  if (langSelectEl && langSelectEl.value !== locale) {
+    langSelectEl.value = locale;
+  }
+  applyDomTranslations(document, locale);
+  updateModeBadge();
+  updateDaemonStatusBadge();
+  updateSnoozeButtonVisibility();
+  renderScheduleControls();
+  updateCameraFlipButton();
+  renderAudioToggleButtons();
+  renderExerciseSelector();
+
+  const def = getExerciseDefinition(selectedExerciseId);
+  renderExerciseGuide(def);
+
+  if (viewState === "active") {
+    if (exerciseSelectorHintEl) {
+      exerciseSelectorHintEl.textContent = t("selector.switchDuring");
+    }
+    if (lastSessionSnapshot) {
+      updateCounters(
+        lastSessionSnapshot.reps,
+        lastSessionSnapshot.targetReps,
+        lastSessionSnapshot.progress,
+        formatPhase(lastSessionSnapshot.phase),
+      );
+      hudGuidanceEl.textContent = formatSessionGuidance(
+        lastSessionSnapshot.guidance,
+        lastSessionSnapshot.neckWrite,
+        lastSessionSnapshot.reps,
+        {
+          exerciseId: selectedExerciseId,
+          phase: lastSessionSnapshot.phase,
+          gateOk: lastSessionSnapshot.gateOk,
+          progress: lastSessionSnapshot.progress,
+          metrics: lastSessionSnapshot.metrics,
+        },
+      );
+    } else {
+      if (mobileLiveExerciseEl) {
+        mobileLiveExerciseEl.textContent = getLocalizedExercise(selectedExerciseId).name;
+      }
+      hudGuidanceEl.textContent = formatGuidance(def.startGuidance);
+    }
+    if (audioCoach.isVoiceEnabled() && locale === "zh") {
+      void audioCoach.preloadExercise(selectedExerciseId, def.targetReps);
+    }
+  } else if (viewState === "completed") {
+    const loc = getLocalizedExercise(selectedExerciseId);
+    if (lastCompletedSummary) {
+      const sumLoc = getLocalizedExercise(lastCompletedSummary.exerciseId);
+      summaryTitleEl.textContent = t("summary.title", {
+        name: sumLoc.name,
+        reps: lastCompletedSummary.reps,
+        target: lastCompletedSummary.targetReps,
+        unit: sumLoc.unitLabel,
+      });
+      summaryMetaEl.textContent = t("summary.meta", {
+        seconds: lastCompletedSummary.seconds,
+      });
+    }
+    if (lastSummaryNoteState) {
+      summaryNoteEl.textContent = t(
+        lastSummaryNoteState.key,
+        lastSummaryNoteState.vars,
+      );
+    }
+    stageBadgeEl.textContent = t("stage.completedBadge");
+    stageTitleEl.textContent = t("stage.completedTitle");
+    stageDescEl.textContent = t("stage.completedDesc", {
+      reps: def.targetReps,
+      unit: loc.unitLabel,
+      name: loc.name,
+    });
+    startBtnEl.textContent = t("btn.restart");
+    if (exerciseSelectorHintEl) {
+      exerciseSelectorHintEl.textContent = t("selector.switchAnytime");
+    }
+  } else {
+    setViewState(viewState);
+  }
+}
+
 function init(): void {
+  const initialLocale = initLocale();
+  if (langSelectEl) {
+    langSelectEl.value = initialLocale;
+  }
+  applyDomTranslations(document, initialLocale);
+
   if (staticHomeLinkEl) {
     staticHomeLinkEl.hidden = !isStaticRuntime;
   }
@@ -1234,6 +1389,18 @@ function init(): void {
   renderExerciseSelector();
   renderExerciseDetails(getExerciseDefinition(selectedExerciseId));
   setViewState("idle");
+
+  langSelectEl?.addEventListener("change", () => {
+    const next = normalizeLocale(langSelectEl.value);
+    if (next) {
+      setLocale(next);
+    }
+  });
+
+  onLocaleChange((nextLocale) => {
+    audioCoach.stopVoice();
+    applyLocaleToUi(nextLocale);
+  });
 
   if (!isStaticRuntime) {
     void refreshDaemonStatus(STATUS_TIMEOUT_MS);
@@ -1273,7 +1440,7 @@ function init(): void {
   });
 
   cancelBtnEl.addEventListener("click", () => {
-    cancelActiveSession("已停止并释放摄像头，可随时重新开始。");
+    cancelActiveSession(t("msg.stoppedByUser"));
   });
 
   snoozeBtnEl.addEventListener("click", () => {
@@ -1337,13 +1504,15 @@ function init(): void {
 function renderAudioToggleButtons(): void {
   if (bgmToggleBtnEl) {
     const on = audioCoach.isBgmEnabled();
-    bgmToggleBtnEl.textContent = on ? "配乐 开" : "配乐 关";
+    bgmToggleBtnEl.textContent = on ? t("topbar.bgmOn") : t("topbar.bgmOff");
     bgmToggleBtnEl.classList.toggle("is-on", on);
     bgmToggleBtnEl.setAttribute("aria-pressed", on ? "true" : "false");
   }
   if (voiceToggleBtnEl) {
     const on = audioCoach.isVoiceEnabled();
-    voiceToggleBtnEl.textContent = on ? "语音 开" : "语音 关";
+    voiceToggleBtnEl.textContent = on
+      ? t("topbar.voiceOn")
+      : t("topbar.voiceOff");
     voiceToggleBtnEl.classList.toggle("is-on", on);
     voiceToggleBtnEl.setAttribute("aria-pressed", on ? "true" : "false");
   }
@@ -1441,6 +1610,13 @@ function createExerciseIconSvg(id: ExerciseId): SVGSVGElement {
 function renderExerciseSelector(): void {
   exerciseListEl.replaceChildren();
 
+  const deskCount = EXERCISE_CATALOG.filter(
+    (item) => item.category === "desk",
+  ).length;
+  const activeCount = EXERCISE_CATALOG.filter(
+    (item) => item.category === "active",
+  ).length;
+
   const groups: ReadonlyArray<{
     category: ExerciseDefinition["category"];
     title: string;
@@ -1448,13 +1624,11 @@ function renderExerciseSelector(): void {
   }> = [
     {
       category: "desk",
-      title: "工位热身 · 无需挪座",
-      countLabel: `${EXERCISE_CATALOG.filter((item) => item.category === "desk").length} 项`,
+      ...getExerciseGroupCopy("desk", deskCount),
     },
     {
       category: "active",
-      title: "燃脂解压 · 略留空间",
-      countLabel: `${EXERCISE_CATALOG.filter((item) => item.category === "active").length} 项`,
+      ...getExerciseGroupCopy("active", activeCount),
     },
   ];
 
@@ -1495,6 +1669,7 @@ function renderExerciseSelector(): void {
     grid.className = "exercise-group-grid";
 
     for (const item of items) {
+      const loc = getLocalizedExercise(item.id);
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "exercise-option";
@@ -1519,10 +1694,10 @@ function renderExerciseSelector(): void {
       const indicators = document.createElement("span");
       indicators.className = "exercise-option-indicators";
 
-      if (item.featuredTag) {
+      if (loc.featuredTag) {
         const featuredPill = document.createElement("span");
         featuredPill.className = "exercise-option-featured";
-        featuredPill.textContent = item.featuredTag;
+        featuredPill.textContent = loc.featuredTag;
         indicators.append(featuredPill);
       }
 
@@ -1535,19 +1710,19 @@ function renderExerciseSelector(): void {
 
       const title = document.createElement("span");
       title.className = "exercise-option-title";
-      title.textContent = item.name;
+      title.textContent = loc.name;
 
       const bottomRow = document.createElement("div");
       bottomRow.className = "exercise-option-bottom";
 
       const badge = document.createElement("span");
       badge.className = "exercise-option-badge";
-      badge.textContent = item.badge;
+      badge.textContent = loc.badge;
 
       const meta = document.createElement("span");
       meta.className = "exercise-option-meta";
-      const compactDuration = item.estimatedDurationLabel.replace(/^约\s*/, "");
-      meta.textContent = `${item.targetReps} ${item.unitLabel} · ${compactDuration}`;
+      const compactDuration = loc.estimatedDurationLabel.replace(/^(?:约|約|약|~)\s*/, "");
+      meta.textContent = `${item.targetReps} ${loc.unitLabel} · ${compactDuration}`;
 
       bottomRow.append(badge, meta);
 
@@ -1595,10 +1770,11 @@ function switchActiveExercise(nextDef: ExerciseDefinition): void {
   resetNeckWriteOverlayVisualState(neckOverlayVisualState);
   resetExerciseOverlayVisualState(exerciseOverlayVisualState);
   clearPoseOverlay(canvasEl);
+  lastSessionSnapshot = nextSnapshot;
 
   renderExerciseSelector();
   renderExerciseDetails(nextDef);
-  updateCounters(0, nextDef.targetReps, 0, "已切换");
+  updateCounters(0, nextDef.targetReps, 0, t("phase.switched"));
   if (mobileLiveHudEl) {
     mobileLiveHudEl.classList.toggle("is-below-topbar", nextDef.id === "neck-write");
   }
@@ -1615,15 +1791,20 @@ function switchActiveExercise(nextDef: ExerciseDefinition): void {
   }
 }
 
-function renderExerciseDetails(def: ExerciseDefinition): void {
-  framingHintEl.textContent = def.framingHint;
+function renderExerciseGuide(def: ExerciseDefinition): void {
+  const loc = getLocalizedExercise(def.id);
+  framingHintEl.textContent = loc.framingHint;
   exerciseStepsEl.replaceChildren();
-  for (const step of def.steps) {
+  for (const step of loc.steps) {
     const li = document.createElement("li");
     li.textContent = step;
     exerciseStepsEl.append(li);
   }
-  updateCounters(0, def.targetReps, 0, "未开始");
+}
+
+function renderExerciseDetails(def: ExerciseDefinition): void {
+  renderExerciseGuide(def);
+  updateCounters(0, def.targetReps, 0, t("phase.notStarted"));
 }
 
 function updateSelectorDisabled(disabled: boolean): void {
@@ -1648,7 +1829,7 @@ function updateCounters(
   const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
   progressFillEl.style.width = `${pct}%`;
   if (mobileLiveExerciseEl) {
-    mobileLiveExerciseEl.textContent = getExerciseDefinition(selectedExerciseId).name;
+    mobileLiveExerciseEl.textContent = getLocalizedExercise(selectedExerciseId).name;
   }
   if (mobileLiveRepsEl) {
     mobileLiveRepsEl.textContent = `${reps} / ${targetReps}`;
@@ -1665,16 +1846,17 @@ function abortActiveRun(): void {
 function setViewState(nextState: StudioViewState, detailMessage?: string): void {
   viewState = nextState;
   const def = getExerciseDefinition(selectedExerciseId);
+  const loc = getLocalizedExercise(selectedExerciseId);
   const busy = nextState === "preparing" || nextState === "active";
 
   updateSelectorDisabled(nextState === "preparing" || snoozeInFlight);
   if (exerciseSelectorHintEl) {
     exerciseSelectorHintEl.textContent =
       nextState === "preparing"
-        ? "加载中..."
+        ? t("selector.loading")
         : nextState === "active"
-          ? "练习中可直接切换"
-          : "随时可切换";
+          ? t("selector.switchDuring")
+          : t("selector.switchAnytime");
     exerciseSelectorHintEl.classList.toggle("is-live", nextState === "active");
   }
   startBtnEl.hidden = busy;
@@ -1690,12 +1872,15 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
     );
   }
   if (nextState !== "active") {
+    lastSessionSnapshot = null;
     delete hudBannerEl.dataset.tone;
     delete phaseBadgeEl.dataset.tone;
   }
   stagePlaceholderEl.hidden = nextState === "active";
   summaryCardEl.hidden = nextState !== "completed";
   if (nextState !== "completed") {
+    lastCompletedSummary = null;
+    lastSummaryNoteState = null;
     retrySyncBtnEl.hidden = true;
     pendingRetryBreakId = null;
     pendingRetryIsManual = false;
@@ -1706,22 +1891,22 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
   switch (nextState) {
     case "idle": {
       hasCustomIdleDesc = detailMessage !== undefined;
-      stageBadgeEl.textContent = "待启动";
+      stageBadgeEl.textContent = t("stage.idleBadge");
       stageBadgeEl.dataset.tone = "neutral";
-      stageTitleEl.textContent = `${def.name} · 准备开始`;
+      stageTitleEl.textContent = t("stage.idleTitle", { name: loc.name });
       stageDescEl.textContent = buildIdleDescription(detailMessage);
       startBtnEl.textContent = getIdleStartButtonLabel();
-      updateCounters(0, def.targetReps, 0, "未开始");
+      updateCounters(0, def.targetReps, 0, t("phase.notStarted"));
       break;
     }
     case "preparing": {
-      stageBadgeEl.textContent = "准备中";
+      stageBadgeEl.textContent = t("stage.loadingBadge");
       stageBadgeEl.dataset.tone = "sky";
-      stageTitleEl.textContent = "正在加载本地姿态模型与摄像头";
+      stageTitleEl.textContent = t("stage.loadingTitle");
       stageDescEl.textContent = isStaticRuntime
-        ? "全部模型与 WASM 均从当前同源本地加载，视频帧不离开浏览器。"
-        : "全部模型与 WASM 均从 127.0.0.1 本地加载，不会上传任何画面。";
-      updateCounters(0, def.targetReps, 0, "加载中");
+        ? t("stage.loadingDescStatic")
+        : t("stage.loadingDescLocal");
+      updateCounters(0, def.targetReps, 0, t("phase.loading"));
       break;
     }
     case "active": {
@@ -1730,32 +1915,35 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
       break;
     }
     case "completed": {
-      stageBadgeEl.textContent = "已完成";
+      stageBadgeEl.textContent = t("stage.completedBadge");
       stageBadgeEl.dataset.tone = "mint";
-      stageTitleEl.textContent = "动作核验完成，摄像头已释放";
+      stageTitleEl.textContent = t("stage.completedTitle");
       stageDescEl.textContent =
-        detailMessage ?? `已完成 ${def.targetReps} ${def.unitLabel}${def.name}。`;
-      startBtnEl.textContent = "重新开始";
+        detailMessage ??
+        t("stage.completedDesc", {
+          reps: def.targetReps,
+          unit: loc.unitLabel,
+          name: loc.name,
+        });
+      startBtnEl.textContent = t("btn.restart");
       break;
     }
     case "paused": {
-      stageBadgeEl.textContent = "已暂停";
+      stageBadgeEl.textContent = t("stage.pausedBadge");
       stageBadgeEl.dataset.tone = "amber";
-      stageTitleEl.textContent = "标签页已切换，摄像头已自动关闭";
-      stageDescEl.textContent =
-        detailMessage ?? "为保护隐私与电量，离开页面后已停止采样。请点击下方按钮重新开始。";
-      startBtnEl.textContent = "继续 / 重新开始";
-      updateCounters(0, def.targetReps, 0, "已暂停");
+      stageTitleEl.textContent = t("stage.pausedTitle");
+      stageDescEl.textContent = detailMessage ?? t("stage.pausedDesc");
+      startBtnEl.textContent = t("btn.resume");
+      updateCounters(0, def.targetReps, 0, t("phase.paused"));
       break;
     }
     case "error": {
-      stageBadgeEl.textContent = "需要处理";
+      stageBadgeEl.textContent = t("stage.errorBadge");
       stageBadgeEl.dataset.tone = "coral";
-      stageTitleEl.textContent = "无法继续当前核验";
-      stageDescEl.textContent =
-        detailMessage ?? "发生未知错误，摄像头已安全释放。请重试。";
-      startBtnEl.textContent = "重试";
-      updateCounters(0, def.targetReps, 0, "已停止");
+      stageTitleEl.textContent = t("stage.errorTitle");
+      stageDescEl.textContent = detailMessage ?? t("stage.errorDesc");
+      startBtnEl.textContent = t("btn.retry");
+      updateCounters(0, def.targetReps, 0, t("phase.stopped"));
       break;
     }
   }
@@ -1822,7 +2010,7 @@ async function beginSession(): Promise<void> {
     clearActiveSessionTracking();
     currentAttemptId = null;
     currentSessionBreakId = null;
-    setViewState("error", "摄像头或本地姿态模型准备超时，已停止启动并释放设备，请重试。");
+    setViewState("error", t("msg.initTimeout"));
   }, PREPARE_TIMEOUT_MS);
 
   const isCancelled = () => currentRun !== runToken || runAbort.signal.aborted;
@@ -1843,10 +2031,7 @@ async function beginSession(): Promise<void> {
         if (activeRunAbort === runAbort) {
           activeRunAbort = null;
         }
-        setViewState(
-          "paused",
-          "检测到标签页切换或最小化，已立即关闭摄像头并停止识别。切回后请手动点击重新开始。",
-        );
+        setViewState("paused", t("msg.tabHidden"));
       }
       return;
     }
@@ -1868,7 +2053,7 @@ async function beginSession(): Promise<void> {
       }
       setViewState(
         "idle",
-        `该提醒刚刚已被推迟，摄像头已保持关闭。如需现在活动，请再次点击「${getIdleStartButtonLabel()}」。`,
+        t("msg.snoozedBeforeStart", { btn: getIdleStartButtonLabel() }),
       );
       return;
     }
@@ -1899,10 +2084,7 @@ async function beginSession(): Promise<void> {
         if (activeRunAbort === runAbort) {
           activeRunAbort = null;
         }
-        setViewState(
-          "paused",
-          "检测到标签页切换或最小化，已立即关闭摄像头并停止识别。切回后请手动点击重新开始。",
-        );
+        setViewState("paused", t("msg.tabHidden"));
       }
       return;
     }
@@ -1923,10 +2105,7 @@ async function beginSession(): Promise<void> {
         if (cameraHandle === runCamera) {
           cameraHandle = null;
         }
-        setViewState(
-          "paused",
-          "检测到标签页切换或最小化，已立即关闭摄像头并停止识别。切回后请手动点击重新开始。",
-        );
+        setViewState("paused", t("msg.tabHidden"));
       }
       return;
     }
@@ -1999,10 +2178,7 @@ async function beginSession(): Promise<void> {
     cameraHandle = null;
     if (error instanceof CameraCancelledError) {
       if (document.hidden) {
-        setViewState(
-          "paused",
-          "检测到标签页切换或最小化，已立即关闭摄像头并停止识别。切回后请手动点击重新开始。",
-        );
+        setViewState("paused", t("msg.tabHidden"));
       } else {
         setViewState("idle");
       }
@@ -2011,7 +2187,7 @@ async function beginSession(): Promise<void> {
     const message =
       error instanceof CameraStartError
         ? error.message
-        : "本地姿态识别引擎初始化失败，请确认依赖与模型文件完整后重试。";
+        : t("msg.detectorFailed");
     setViewState("error", message);
   }
 }
@@ -2121,10 +2297,14 @@ function startSessionLoops(
             mirrored: cameraFacingMode !== "environment",
           });
           if (snapshot.status === "active" && snapshot.repCompleted) {
+            const isMilestone = isRepVoiceMilestone(
+              snapshot.reps,
+              snapshot.targetReps,
+            );
             if (selectedExerciseId === "punch-bag") {
               playPunchImpact();
             } else {
-              playStepChime("rep");
+              playStepChime(isMilestone ? "rep" : "tick");
             }
             audioCoach.playRepCheer(
               selectedExerciseId,
@@ -2149,7 +2329,7 @@ function startSessionLoops(
         clearActiveSessionTracking();
         session.abort(performance.now());
         cancelActiveAttempt(attemptId);
-        setViewState("error", "姿态识别运行时出现异常，摄像头已关闭，请重试。");
+        setViewState("error", t("msg.runtimeError"));
         return;
       } finally {
         inferenceInFlight = false;
@@ -2174,7 +2354,7 @@ function startSessionLoops(
       stopMediaAndLoop();
       clearActiveSessionTracking();
       cancelActiveAttempt(attemptId);
-      setViewState("error", "长时间未检测到有效动作进展，已自动超时并释放摄像头。");
+      setViewState("error", t("msg.inactivityTimeout"));
     } else if (debugEnabled) {
       renderDebug(snapshot);
     }
@@ -2189,6 +2369,7 @@ function applySessionSnapshot(
   sessionCycleStartedAtMs: number | null,
   sessionCycleGeneration: number | null,
 ): void {
+  lastSessionSnapshot = snapshot;
   updateCounters(
     snapshot.reps,
     snapshot.targetReps,
@@ -2234,7 +2415,7 @@ function applySessionSnapshot(
     stopMediaAndLoop();
     clearActiveSessionTracking();
     cancelActiveAttempt(attemptId);
-    setViewState("error", "本次动作核验已超时，摄像头已自动关闭，请重试。");
+    setViewState("error", t("msg.sessionTimeout"));
   }
 }
 
@@ -2258,10 +2439,21 @@ async function handleSessionCompleted(
   playCompletionChime();
   audioCoach.playComplete();
 
-  const def = getExerciseDefinition(selectedExerciseId);
+  const loc = getLocalizedExercise(selectedExerciseId);
   const seconds = Math.max(1, Math.round(snapshot.elapsedMs / 1000));
-  summaryTitleEl.textContent = `${def.name} · 已完成 ${snapshot.reps}/${snapshot.targetReps} ${def.unitLabel}`;
-  summaryMetaEl.textContent = `本地用时 ${seconds} 秒 · 摄像头指示灯已熄灭。`;
+  lastCompletedSummary = {
+    exerciseId: selectedExerciseId,
+    reps: snapshot.reps,
+    targetReps: snapshot.targetReps,
+    seconds,
+  };
+  summaryTitleEl.textContent = t("summary.title", {
+    name: loc.name,
+    reps: snapshot.reps,
+    target: snapshot.targetReps,
+    unit: loc.unitLabel,
+  });
+  summaryMetaEl.textContent = t("summary.meta", { seconds });
 
   if (isStaticRuntime || !sessionBreakId) {
     pendingRetryBreakId = null;
@@ -2269,9 +2461,7 @@ async function handleSessionCompleted(
     pendingRetryCycleStartedAtMs = null;
     pendingRetryCycleGeneration = null;
     retrySyncBtnEl.hidden = true;
-    summaryNoteEl.textContent = isStaticRuntime
-      ? "网页离线核验完成，摄像头与屏幕常亮已安全释放。"
-      : "原型模式：未提供有效 breakId，本次仅在本地完成计数核验。";
+    setSummaryNote(isStaticRuntime ? "summary.staticDone" : "summary.protoDone");
     summaryNoteEl.dataset.tone = isStaticRuntime ? "mint" : "muted";
     setViewState("completed");
     return;
@@ -2302,7 +2492,7 @@ async function syncBreakCompletion(
     return;
   }
   retrySyncBtnEl.hidden = true;
-  summaryNoteEl.textContent = "正在向本地服务发送完成信号...";
+  setSummaryNote("summary.syncing");
   summaryNoteEl.dataset.tone = "sky";
 
   const ctrl = new AbortController();
@@ -2352,7 +2542,7 @@ async function syncBreakCompletion(
       pendingRetryCycleStartedAtMs = null;
       pendingRetryCycleGeneration = null;
       retrySyncBtnEl.hidden = true;
-      summaryNoteEl.textContent = "该核销编号已失效或不是当前待完成休息";
+      setSummaryNote("summary.invalidBreak");
       summaryNoteEl.dataset.tone = "amber";
       return;
     }
@@ -2363,11 +2553,11 @@ async function syncBreakCompletion(
         pendingRetryIsManual = true;
         pendingRetryCycleStartedAtMs = expectedCycleStartedAtMs;
         pendingRetryCycleGeneration = expectedCycleGeneration;
-        summaryNoteEl.textContent = `本地运动已完成；打卡同步返回 HTTP ${response.status}，可点击「重试核销」。`;
+        setSummaryNote("summary.manualHttpErr", { status: response.status });
         summaryNoteEl.dataset.tone = "amber";
         retrySyncBtnEl.hidden = false;
       } else {
-        summaryNoteEl.textContent = `本地核验已完成；完成信号返回 HTTP ${response.status}（不影响本次运动记录）。`;
+        setSummaryNote("summary.breakHttpErr", { status: response.status });
         summaryNoteEl.dataset.tone = "amber";
         if (response.status >= 500) {
           retrySyncBtnEl.hidden = false;
@@ -2394,17 +2584,19 @@ async function syncBreakCompletion(
       retrySyncBtnEl.hidden = true;
       if (isManual) {
         if (result.alreadyCompleted) {
-          summaryNoteEl.textContent = "本次主动运动已记录完成。";
+          setSummaryNote("summary.manualDone");
         } else if (result.resetCycle === false) {
-          summaryNoteEl.textContent =
-            "已完成主动运动打卡（已独立记录，未影响当前进行中的提醒周期）。";
+          setSummaryNote("summary.manualDoneKept");
         } else {
-          summaryNoteEl.textContent = "已完成主动运动打卡，本轮进度与提醒计时已重置。";
+          setSummaryNote("summary.manualDoneReset");
         }
       } else {
-        summaryNoteEl.textContent = result.alreadyCompleted
-          ? `breakId ${breakId} 已核销（幂等确认）。`
-          : `breakId ${breakId} 核销信号已确认。`;
+        setSummaryNote(
+          result.alreadyCompleted
+            ? "summary.breakIdempotent"
+            : "summary.breakConfirmed",
+          { breakId },
+        );
       }
       summaryNoteEl.dataset.tone = "mint";
       if (daemonMode) {
@@ -2420,7 +2612,7 @@ async function syncBreakCompletion(
         void refreshDaemonStatus(STATUS_TIMEOUT_MS);
       }
     } else {
-      summaryNoteEl.textContent = "本地核验已完成；本地确认响应异常，但不影响本次运动。";
+      setSummaryNote("summary.invalidResp");
       summaryNoteEl.dataset.tone = "amber";
       retrySyncBtnEl.hidden = false;
     }
@@ -2434,8 +2626,7 @@ async function syncBreakCompletion(
       pendingRetryCycleStartedAtMs = expectedCycleStartedAtMs;
       pendingRetryCycleGeneration = expectedCycleGeneration;
     }
-    summaryNoteEl.textContent =
-      "本地核验已完成；无法连接本地核销接口或请求超时，可点击「重试核销」。";
+    setSummaryNote("summary.syncTimeout");
     summaryNoteEl.dataset.tone = "amber";
     retrySyncBtnEl.hidden = false;
   } finally {
@@ -2493,7 +2684,7 @@ async function handleSnoozeClick(): Promise<void> {
     session.abort(performance.now());
   }
   if (wasBusy) {
-    setViewState("idle", "正在推迟提醒...");
+    setViewState("idle", t("msg.snoozing"));
   }
 
   const ctrl = new AbortController();
@@ -2548,15 +2739,14 @@ async function handleSnoozeClick(): Promise<void> {
       updateDaemonStatusBadge();
       const untilText =
         typeof result.snoozedUntilMs === "number" && Number.isFinite(result.snoozedUntilMs)
-          ? `（预计 ${new Date(result.snoozedUntilMs).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })} 再次提醒）`
+          ? t("msg.snoozedUntil", {
+              time: new Date(result.snoozedUntilMs).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            })
           : "";
-      setViewState(
-        "idle",
-        `已推迟提醒${untilText}，摄像头已保持关闭。仍可随时手动开始动作。`,
-      );
+      setViewState("idle", t("msg.snoozedDone", { until: untilText }));
       return;
     }
 
@@ -2569,9 +2759,9 @@ async function handleSnoozeClick(): Promise<void> {
         ? result.error
         : `HTTP ${response.status}`;
     if (wasBusy) {
-      setViewState("error", `稍后提醒请求未成功：${errorDetail}`);
+      setViewState("error", t("msg.snoozeFailed", { error: errorDetail }));
     } else {
-      stageDescEl.textContent = `稍后提醒请求未成功：${errorDetail}`;
+      stageDescEl.textContent = t("msg.snoozeFailed", { error: errorDetail });
     }
   } catch {
     if (stoppedAttempt !== null) {
@@ -2580,7 +2770,7 @@ async function handleSnoozeClick(): Promise<void> {
     if (snoozeRun !== runToken) {
       return;
     }
-    const msg = "稍后提醒请求超时或无法连接本地服务，请稍后重试。";
+    const msg = t("msg.snoozeTimeout");
     if (wasBusy) {
       setViewState("error", msg);
     } else {
@@ -2630,10 +2820,7 @@ function pauseForVisibilityLoss(): void {
     currentAttemptId = null;
     currentSessionBreakId = null;
   }
-  setViewState(
-    "paused",
-    "检测到标签页切换或最小化，已立即关闭摄像头并停止识别。切回后请手动点击重新开始。",
-  );
+  setViewState("paused", t("msg.tabHidden"));
 }
 
 function stopMediaAndLoop(options?: { keepVoice?: boolean }): void {

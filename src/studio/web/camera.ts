@@ -1,3 +1,5 @@
+import { t } from "./i18n.js";
+
 export type CameraFacingMode = "user" | "environment";
 
 export interface CameraSessionHandle {
@@ -122,21 +124,21 @@ export function mapCameraError(
     name === "NotSupportedError" ||
     message.includes("getUserMedia")
   ) {
-    return "当前浏览器无法启用摄像头：手机端需要通过 HTTPS（https://）或本机 127.0.0.1 访问才能授权摄像头";
+    return t("camera.insecure");
   }
 
   switch (name) {
     case "NotAllowedError":
     case "PermissionDeniedError":
-      return "摄像头权限被拒绝，请在浏览器站点设置中允许摄像头后重试";
+      return t("camera.denied");
     case "NotFoundError":
     case "DevicesNotFoundError":
-      return "没有找到可用摄像头，请检查设备连接或切换前置/后置镜头";
+      return t("camera.notFound");
     case "NotReadableError":
     case "TrackStartError":
-      return "摄像头被其他应用占用，关闭后重试";
+      return t("camera.inUse");
     default:
-      return "无法打开摄像头，请检查设备状态或浏览器权限后重试";
+      return t("camera.generic");
   }
 }
 
@@ -323,9 +325,7 @@ export async function startCamera(
     if (error instanceof CameraCancelledError || isCancelled() || signal?.aborted) {
       throw new CameraCancelledError();
     }
-    throw new CameraStartError(
-      "摄像头画面无法播放，请检查浏览器权限或设备状态后重试",
-    );
+    throw new CameraStartError(t("camera.playFailed"));
   }
 
   if (isCancelled() || signal?.aborted || document.hidden) {
