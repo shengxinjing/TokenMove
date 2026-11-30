@@ -18,6 +18,9 @@ function makeConfig(
 ): TokenMoveConfig {
   return {
     ...DEFAULT_CONFIG,
+    triggerMode: "token",
+    intervalMs: null,
+    naturalBreakResetMs: null,
     ...overrides,
   };
 }
@@ -1529,3 +1532,59 @@ test("HIGH-1, MEDIUM-1, MEDIUM-2, MEDIUM-4, LOW-1 engine regressions", () => {
   assert.equal(genEngine.getState().phase, "CHARGING");
   assert.equal(genEngine.getState().cycleGeneration, gen2 + 1);
 });
+
+test("DEFAULT_CONFIG uses 30-minute active interval mode with 15-minute verified natural-break auto-reset", () => {
+  const MIN = 60_000;
+  assert.equal(DEFAULT_CONFIG.triggerMode, "interval");
+  assert.equal(DEFAULT_CONFIG.intervalMs, 30 * MIN);
+  assert.equal(DEFAULT_CONFIG.naturalBreakResetMs, 15 * MIN);
+
+  let seq = 0;
+  const base = 1_700_000_000_000;
+  const engine = new TokenMoveEngine({
+    config: { ...DEFAULT_CONFIG },
+    state: createInitialState(base, DEFAULT_CONFIG.originPolicy),
+    generateBreakId: () => `brk-def-${++seq}`,
+  });
+
+  // Accumulate 10 minutes of active time in 10s steps with fresh input.
+  let now = base;
+  engine.onActivityObserved(now, true, { idleMs: 0, known: true });
+  for (let i = 0; i < 60; i += 1) {
+    now += 10_000;
+    engine.onActivityObserved(now, true, { idleMs: 1_000, known: true });
+  }
+  assert.equal(engine.getState().activeIntervalElapsedMs, 10 * MIN);
+  assert.equal(engine.getState().phase, "CHARGING");
+
+  // Unknown probe failure for 20 minutes must NEVER auto-reset accumulated progress.
+  now += 10_000;
+  engine.onActivityObserved(now, false, { idleMs: null, known: false });
+  now += 20 * MIN;
+  engine.onActivityObserved(now, false, { idleMs: null, known: false });
+  assert.equal(engine.getState().activeIntervalElapsedMs, 10 * MIN);
+
+  // Verified absence (known: true) reaching 15 minutes auto-resets elapsed progress to 0.
+  now += 10_000;
+  engine.onActivityObserved(now, false, { idleMs: 5 * MIN, known: true });
+  assert.equal(engine.getState().activeIntervalElapsedMs, 10 * MIN);
+  now += 15 * MIN;
+  engine.onActivityObserved(now, false, { idleMs: 20 * MIN, known: true });
+  assert.equal(engine.getState().activeIntervalElapsedMs, 0);
+
+  // Fresh 30-minute active session reaches DUE exactly at 30m.
+  now += 10_000;
+  engine.onActivityObserved(now, true, { idleMs: 0, known: true });
+  for (let i = 0; i < 179; i += 1) {
+    now += 10_000;
+    const step = engine.onActivityObserved(now, true, { idleMs: 1_000, known: true });
+    assert.equal(step.transitionedToDue, false);
+  }
+  now += 10_000;
+  const dueStep = engine.onActivityObserved(now, true, { idleMs: 1_000, known: true });
+  assert.equal(dueStep.transitionedToDue, true);
+  assert.equal(dueStep.shouldNotify, true);
+  assert.equal(engine.getState().phase, "DUE");
+  assert.equal(engine.getState().activeBreakId, "brk-def-1");
+});
+

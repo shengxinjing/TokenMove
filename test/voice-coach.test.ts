@@ -91,6 +91,10 @@ test("voice clip selection covers all exercises, milestones, cheers, and preload
   assert.equal(getStartClipId("squat"), "start-squat");
   assert.equal(getStartClipId("shoulder-shrug"), "start-shoulder-shrug");
   assert.equal(getStartClipId("neck-write"), "start-neck-write");
+  assert.equal(getStartClipId("chest-open"), "start-chest-open");
+  assert.equal(getStartClipId("side-bend"), "start-side-bend");
+  assert.equal(getStartClipId("neck-tilt"), "start-neck-tilt");
+  assert.equal(getStartClipId("punch-bag"), "start-punch-bag");
 
   assert.equal(pickRepCheerClip("overhead-reach", 0, 8), null);
   assert.equal(pickRepCheerClip("overhead-reach", 8, 8), null);
@@ -116,6 +120,16 @@ test("voice clip selection covers all exercises, milestones, cheers, and preload
     "complete-1",
     "complete-2",
   ]);
+
+  const chestPreload = getPreloadClipsForExercise("chest-open", 20);
+  assert.ok(chestPreload.includes("start-chest-open"));
+  assert.ok(chestPreload.includes("rep-first"));
+  assert.ok(chestPreload.includes("rep-halfway"));
+  assert.ok(chestPreload.includes("rep-last"));
+  assert.ok(chestPreload.includes("rep-cheer-1"));
+  assert.ok(chestPreload.includes("complete-1"));
+  assert.ok(chestPreload.includes("complete-2"));
+
   assert.equal(getVoiceClipUrl("start-neck-write"), "/audio/start-neck-write.mp3");
   assert.equal(VOICE_CLIP_FILENAMES.size, VOICE_CLIP_DEFINITIONS.length);
 });

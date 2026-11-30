@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,18 +65,18 @@ function printHelp(): void {
       "  tokenmove hook snippet [--client claude|codex] [--port <number>]",
       "  tokenmove hook install --client claude|codex [--port <number>] [--target <path>]",
       "  tokenmove hook uninstall --client claude|codex [--target <path>]",
-      "  tokenmove notifier build",
-      "  tokenmove notifier authorize",
+      "  tokenmove notifier build                Build macOS notification helper app (macOS only)",
+      "  tokenmove notifier authorize            Authorize macOS notification helper (macOS only)",
       "  tokenmove --help",
       "",
       "Options:",
       `  --port <number>      Local port on 127.0.0.1 (default: ${DEFAULT_PORT})`,
       "  --magpie <url>       Magpie base URL override for daemon",
-      "  --interval <1-240>   Exercise reminder interval in active minutes",
-      "  --mode <mode>        Trigger mode: token, interval, or hybrid",
-      "  --open               Open Studio URL in default macOS browser",
+      "  --interval <1-240>   Exercise reminder interval in active minutes (default: 30)",
+      "  --mode <mode>        Trigger mode: interval (default), token, or hybrid",
+      "  --open               Open Studio URL in default browser",
       "  --no-open            Print Studio URL without opening browser",
-      "  --notify             Also send macOS notification when triggering break",
+      "  --notify             Also send desktop notification when triggering break",
       "  --json               Print JSON status output",
       "  --minutes <1-180>    Snooze duration in minutes",
       "  --client <name>      Hook client: claude or codex",
@@ -227,26 +228,59 @@ async function handleHookSignalFastPath(argv: readonly string[]): Promise<void> 
   }
 }
 
+export interface BrowserOpenCommand {
+  command: string;
+  args: string[];
+  windowsHide?: boolean;
+}
+
+export function buildBrowserOpenCommand(
+  rawUrl: string,
+  platform: NodeJS.Platform = process.platform,
+): BrowserOpenCommand | null {
+  if (typeof rawUrl !== "string") {
+    return null;
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || /[\0\r\n]/.test(trimmed)) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return null;
+  }
+  const safeUrl = parsed.toString();
+  if (platform === "darwin") {
+    return { command: "open", args: [safeUrl] };
+  }
+  if (platform === "win32") {
+    return {
+      command: "rundll32.exe",
+      args: ["url.dll,FileProtocolHandler", safeUrl],
+      windowsHide: true,
+    };
+  }
+  return { command: "xdg-open", args: [safeUrl] };
+}
+
 function openUrlInBrowser(url: string): void {
   if (process.env.TOKENMOVE_NO_OPEN === "1") {
     return;
   }
   try {
-    let command: string;
-    let args: string[];
-    if (process.platform === "darwin") {
-      command = "open";
-      args = [url];
-    } else if (process.platform === "win32") {
-      command = "cmd";
-      args = ["/c", "start", "", url];
-    } else {
-      command = "xdg-open";
-      args = [url];
+    const spec = buildBrowserOpenCommand(url);
+    if (!spec) {
+      return;
     }
-    const child = spawn(command, args, {
+    const child = spawn(spec.command, spec.args, {
       stdio: "ignore",
       detached: true,
+      ...(spec.windowsHide ? { windowsHide: true } : {}),
     });
     child.on("error", () => {
       // Ignore browser launch failures so CLI stays non-blocking.
@@ -398,6 +432,11 @@ function formatHumanStatus(
   }
   if (!offline && payload.magpieHealthy !== undefined) {
     lines.push(`Magpie:  ${payload.magpieHealthy ? "healthy" : "unreachable"}`);
+  }
+  if (payload.presenceMode === "manual-fallback") {
+    lines.push(
+      `Presence: manual-fallback (${payload.presenceReason ?? "auto-presence unavailable"})`,
+    );
   }
   if (payload.stats) {
     lines.push(
@@ -834,7 +873,7 @@ async function runMoveCommand(argv: readonly string[]): Promise<void> {
         ? obj.studioUrl
         : `http://127.0.0.1:${port}/?breakId=${encodeURIComponent(breakId)}`;
 
-    if (openBrowser && process.platform === "darwin") {
+    if (openBrowser) {
       openUrlInBrowser(studioUrl);
     }
     process.stdout.write(`Break: ${breakId} (${phase})\n${studioUrl}\n`);
@@ -895,7 +934,7 @@ async function runIntervalCommand(argv: readonly string[]): Promise<void> {
         typeof res.body === "object"
       ) {
         const status = res.body as StudioStatusPayload;
-        const mode = status.triggerMode ?? "token";
+        const mode = status.triggerMode ?? "interval";
         const intervalLabel =
           status.intervalMinutes !== undefined && status.intervalMinutes !== null
             ? `${status.intervalMinutes}m`
@@ -1113,9 +1152,7 @@ async function runOpenCommand(argv: readonly string[]): Promise<void> {
     // Open base URL if daemon is unreachable or slow.
   }
 
-  if (process.platform === "darwin") {
-    openUrlInBrowser(targetUrl);
-  }
+  openUrlInBrowser(targetUrl);
   process.stdout.write(`${targetUrl}\n`);
 }
 
@@ -1356,6 +1393,19 @@ async function runNotifierSubcommand(argv: readonly string[]): Promise<void> {
     throw new Error(`Unknown option: ${extra}`);
   }
 
+  if (process.platform !== "darwin") {
+    if (process.platform === "win32") {
+      process.stdout.write(
+        'TokenMove on Windows uses the built-in hidden PowerShell balloon helper automatically; "tokenmove notifier build|authorize" is only required on macOS.\n',
+      );
+    } else {
+      process.stdout.write(
+        'TokenMove on Linux uses D-Bus / notify-send automatically; "tokenmove notifier build|authorize" is only required on macOS.\n',
+      );
+    }
+    return;
+  }
+
   const homeDir = resolveTokenMoveHome();
   if (sub === "authorize") {
     const result = await authorizeMacOsNotifierApp(homeDir);
@@ -1455,4 +1505,20 @@ async function run(): Promise<void> {
   }
 }
 
-void run();
+function isDirectCliEntry(): boolean {
+  const entry = process.argv[1];
+  if (!entry) {
+    return false;
+  }
+  try {
+    const selfPath = fsSync.realpathSync(fileURLToPath(import.meta.url));
+    const entryPath = fsSync.realpathSync(entry);
+    return selfPath === entryPath;
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectCliEntry()) {
+  void run();
+}

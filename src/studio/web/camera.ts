@@ -1,3 +1,5 @@
+export type CameraFacingMode = "user" | "environment";
+
 export interface CameraSessionHandle {
   readonly stream: MediaStream;
   stop(): void;
@@ -8,6 +10,15 @@ export interface StartCameraOptions {
   isCancelled: () => boolean;
   onTrackEnded: () => void;
   signal?: AbortSignal;
+  facingMode?: CameraFacingMode;
+}
+
+export interface CameraGlobalLike {
+  isSecureContext?: unknown;
+  location?: {
+    protocol?: unknown;
+    hostname?: unknown;
+  };
 }
 
 export class CameraCancelledError extends Error {
@@ -24,11 +35,95 @@ export class CameraStartError extends Error {
   }
 }
 
-export function mapCameraError(error: unknown): string {
+export function isCameraSecureContext(
+  globalObj: CameraGlobalLike = globalThis as CameraGlobalLike,
+): boolean {
+  if (typeof globalObj.isSecureContext === "boolean") {
+    return globalObj.isSecureContext;
+  }
+  const loc = globalObj.location;
+  if (loc && typeof loc === "object") {
+    const protocol = typeof loc.protocol === "string" ? loc.protocol : "";
+    const hostname = typeof loc.hostname === "string" ? loc.hostname : "";
+    if (protocol === "https:") {
+      return true;
+    }
+    if (
+      hostname === "127.0.0.1" ||
+      hostname === "localhost" ||
+      hostname === "::1" ||
+      hostname === "[::1]"
+    ) {
+      return true;
+    }
+    if (protocol === "http:") {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function resolveEffectiveFacingMode(
+  stream: MediaStream | null | undefined,
+  requested: CameraFacingMode,
+): CameraFacingMode {
+  try {
+    const track = stream?.getVideoTracks?.()[0];
+    const actual = track?.getSettings?.()?.facingMode;
+    if (actual === "user" || actual === "environment") {
+      return actual;
+    }
+  } catch {
+    // Fall back to requested mode when track settings are unavailable.
+  }
+  return requested;
+}
+
+export function buildCameraConstraintCandidates(
+  facingMode: CameraFacingMode,
+  isPortrait: boolean,
+): MediaStreamConstraints[] {
+  return [
+    {
+      video: {
+        width: { ideal: isPortrait ? 480 : 640 },
+        height: { ideal: isPortrait ? 640 : 480 },
+        facingMode,
+      },
+      audio: false,
+    },
+    {
+      video: { facingMode },
+      audio: false,
+    },
+    {
+      video: true,
+      audio: false,
+    },
+  ];
+}
+
+export function mapCameraError(
+  error: unknown,
+  globalObj: CameraGlobalLike = globalThis as CameraGlobalLike,
+): string {
   const name =
     error && typeof error === "object" && "name" in error
       ? String((error as { name?: unknown }).name ?? "")
       : "";
+  const message =
+    error && typeof error === "object" && "message" in error
+      ? String((error as { message?: unknown }).message ?? "")
+      : "";
+
+  if (
+    !isCameraSecureContext(globalObj) ||
+    name === "SecurityError" ||
+    name === "NotSupportedError" ||
+    message.includes("getUserMedia")
+  ) {
+    return "当前浏览器无法启用摄像头：手机端需要通过 HTTPS（https://）或本机 127.0.0.1 访问才能授权摄像头";
+  }
 
   switch (name) {
     case "NotAllowedError":
@@ -36,7 +131,7 @@ export function mapCameraError(error: unknown): string {
       return "摄像头权限被拒绝，请在浏览器站点设置中允许摄像头后重试";
     case "NotFoundError":
     case "DevicesNotFoundError":
-      return "没有找到可用摄像头，当前原型可先跳过（Phase 2 会提供稍后 30 分钟）";
+      return "没有找到可用摄像头，请检查设备连接或切换前置/后置镜头";
     case "NotReadableError":
     case "TrackStartError":
       return "摄像头被其他应用占用，关闭后重试";
@@ -105,39 +200,60 @@ function racePlayWithAbort(
   });
 }
 
-async function requestVideoStream(): Promise<MediaStream> {
-  if (!navigator.mediaDevices?.getUserMedia) {
+function isPortraitViewport(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia("(orientation: portrait)").matches;
+  }
+  return window.innerHeight > window.innerWidth;
+}
+
+async function requestVideoStream(
+  facingMode: CameraFacingMode = "user",
+): Promise<MediaStream> {
+  if (!isCameraSecureContext() || !navigator.mediaDevices?.getUserMedia) {
     throw new Error("getUserMedia is not available in this browser context");
   }
 
-  try {
-    return await navigator.mediaDevices.getUserMedia({
-      video: {
-        width: { ideal: 640 },
-        height: { ideal: 480 },
-        facingMode: "user",
-      },
-      audio: false,
-    });
-  } catch (error: unknown) {
-    const name =
-      error && typeof error === "object" && "name" in error
-        ? String((error as { name?: unknown }).name ?? "")
-        : "";
-    if (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError") {
-      return await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: false,
-      });
+  const candidates = buildCameraConstraintCandidates(
+    facingMode,
+    isPortraitViewport(),
+  );
+
+  let lastError: unknown = null;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const candidate = candidates[i];
+    if (!candidate) {
+      continue;
     }
-    throw error;
+    try {
+      return await navigator.mediaDevices.getUserMedia(candidate);
+    } catch (error: unknown) {
+      lastError = error;
+      const name =
+        error && typeof error === "object" && "name" in error
+          ? String((error as { name?: unknown }).name ?? "")
+          : "";
+      const isConstraintError =
+        name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError";
+      const isEnvNotFoundFallback =
+        facingMode === "environment" &&
+        (name === "NotFoundError" || name === "DevicesNotFoundError");
+      if ((isConstraintError || isEnvNotFoundFallback) && i < candidates.length - 1) {
+        continue;
+      }
+      throw error;
+    }
   }
+  throw lastError ?? new Error("Unable to acquire video stream");
 }
 
 export async function startCamera(
   options: StartCameraOptions,
 ): Promise<CameraSessionHandle> {
-  const { video, isCancelled, onTrackEnded, signal } = options;
+  const { video, isCancelled, onTrackEnded, signal, facingMode = "user" } = options;
 
   if (isCancelled() || signal?.aborted || document.hidden) {
     throw new CameraCancelledError();
@@ -145,7 +261,7 @@ export async function startCamera(
 
   let stream: MediaStream;
   try {
-    stream = await requestVideoStream();
+    stream = await requestVideoStream(facingMode);
   } catch (error: unknown) {
     if (isCancelled() || signal?.aborted) {
       throw new CameraCancelledError();

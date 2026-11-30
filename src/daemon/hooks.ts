@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { chmodBestEffortOnWindows, renameWithRetry } from "./fs-atomic.js";
 
 export type HookClient = "claude" | "codex";
 
@@ -117,11 +118,24 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+const UNSAFE_WIN32_CMD_ARG_RE = /["\0\r\n%!]/;
+
+function cmdQuote(value: string, label: string): string {
+  if (value.length === 0) {
+    throw new Error(`Invalid empty ${label} for Windows hook command`);
+  }
+  if (UNSAFE_WIN32_CMD_ARG_RE.test(value)) {
+    throw new Error(`Unsafe characters in ${label} for Windows hook command`);
+  }
+  return `"${value}"`;
+}
+
 export function buildHookCommand(
   nodePath: string,
   cliPath: string,
   source: string,
   port?: number,
+  platform: NodeJS.Platform = process.platform,
 ): string {
   let portClause = "";
   if (port !== undefined) {
@@ -132,11 +146,35 @@ export function buildHookCommand(
       portClause = ` --port ${port}`;
     }
   }
-  return `{ /usr/bin/perl -e 'alarm 1; exec @ARGV' ${shellQuote(nodePath)} ${shellQuote(cliPath)} hook signal --source ${shellQuote(source)}${portClause}; } </dev/null >/dev/null 2>&1 || true # ${TOKENMOVE_HOOK_MARKER}`;
+  if (platform === "win32") {
+    const qNode = cmdQuote(nodePath, "nodePath");
+    const qCli = cmdQuote(cliPath, "cliPath");
+    const qSource = cmdQuote(source, "source");
+    return `((${qNode} ${qCli} hook signal --source ${qSource}${portClause}) <NUL >NUL 2>&1 || ver >NUL) & rem ${TOKENMOVE_HOOK_MARKER}`;
+  }
+  const argsPart = `${shellQuote(nodePath)} ${shellQuote(cliPath)} hook signal --source ${shellQuote(source)}${portClause}`;
+  if (platform === "darwin") {
+    return `{ /usr/bin/perl -e 'alarm 1; exec @ARGV' ${argsPart}; } </dev/null >/dev/null 2>&1 || true # ${TOKENMOVE_HOOK_MARKER}`;
+  }
+  return `{ if [ -x /usr/bin/perl ]; then /usr/bin/perl -e 'alarm 1; exec @ARGV' ${argsPart}; elif command -v timeout >/dev/null 2>&1; then timeout 1 ${argsPart}; else ${argsPart}; fi; } </dev/null >/dev/null 2>&1 || true # ${TOKENMOVE_HOOK_MARKER}`;
 }
 
-const OWNED_HOOK_COMMAND_RE =
+const DARWIN_OWNED_HOOK_RE =
   /^\{\s*(?:\/usr\/bin\/perl -e 'alarm 1; exec @ARGV'\s+)?'(?:[^']|'\\'')+'\s+'(?:[^']|'\\'')+'\s+hook signal --source '(?:[^']|'\\'')+'(?:\s+--port \d+)?;\s*\}\s*<\/dev\/null >\/dev\/null 2>&1 \|\| true # tokenmove:managed-hook:v1$/;
+
+const LINUX_OWNED_HOOK_RE =
+  /^\{\s*if \[ -x \/usr\/bin\/perl \]; then \/usr\/bin\/perl -e 'alarm 1; exec @ARGV' '(?:[^']|'\\'')+'\s+'(?:[^']|'\\'')+'\s+hook signal --source '(?:[^']|'\\'')+'(?:\s+--port \d+)?; elif command -v timeout >\/dev\/null 2>&1; then timeout 1 '(?:[^']|'\\'')+'\s+'(?:[^']|'\\'')+'\s+hook signal --source '(?:[^']|'\\'')+'(?:\s+--port \d+)?; else '(?:[^']|'\\'')+'\s+'(?:[^']|'\\'')+'\s+hook signal --source '(?:[^']|'\\'')+'(?:\s+--port \d+)?; fi;\s*\}\s*<\/dev\/null >\/dev\/null 2>&1 \|\| true # tokenmove:managed-hook:v1$/;
+
+const WIN32_OWNED_HOOK_RE =
+  /^\(\("[^"\0\r\n%!]+"\s+"[^"\0\r\n%!]+"\s+hook signal --source "[^"\0\r\n%!]+"(?:\s+--port \d+)?\)\s+<NUL >NUL 2>&1 \|\| ver >NUL\)\s+&\s+rem tokenmove:managed-hook:v1$/;
+
+function isOwnedHookCommand(command: string): boolean {
+  return (
+    DARWIN_OWNED_HOOK_RE.test(command) ||
+    LINUX_OWNED_HOOK_RE.test(command) ||
+    WIN32_OWNED_HOOK_RE.test(command)
+  );
+}
 
 export function buildHookEntry(
   _client: HookClient,
@@ -165,7 +203,7 @@ function isTokenMoveHookItem(item: unknown): boolean {
   if (item.type !== "command" || typeof item.command !== "string") {
     return false;
   }
-  return OWNED_HOOK_COMMAND_RE.test(item.command);
+  return isOwnedHookCommand(item.command);
 }
 
 function stripTokenMoveFromSubmitList(list: unknown): unknown[] {
@@ -373,8 +411,8 @@ async function writeJsonConfigAtomic(
   const content = `${JSON.stringify(data, null, 2)}\n`;
   try {
     await fs.writeFile(tmpPath, content, { encoding: "utf8", mode: fileMode });
-    await fs.chmod(tmpPath, fileMode);
-    await fs.rename(tmpPath, writeTarget);
+    await chmodBestEffortOnWindows(tmpPath, fileMode);
+    await renameWithRetry(tmpPath, writeTarget);
   } catch (error) {
     try {
       await fs.unlink(tmpPath);
@@ -392,6 +430,7 @@ export interface InstallClientHookOptions {
   cliPath: string;
   source?: string;
   port?: number;
+  platform?: NodeJS.Platform;
 }
 
 export async function installClientHook(
@@ -407,6 +446,7 @@ export async function installClientHook(
     options.cliPath,
     source,
     options.port,
+    options.platform,
   );
   const entry = buildHookEntry(client, command);
 

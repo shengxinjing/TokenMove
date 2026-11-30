@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  formatSessionGuidance,
+  resolveExerciseVisualTone,
+} from "../src/studio/web/hud.js";
 import { POSE_INDEX } from "../src/studio/web/exercises/pose-math.js";
 import { SquatTracker } from "../src/studio/web/exercises/squat.js";
 import {
@@ -91,7 +95,7 @@ test("SquatTracker counts a full rep and ignores shallow dips", () => {
   assert.equal(completed.repCompleted, true);
 });
 
-test("SquatTracker freezes counting with frame-legs when ankles are missing", () => {
+test("SquatTracker freezes counting with frame-legs when knees and ankles are missing", () => {
   const tracker = new SquatTracker();
   let t = calibrate(tracker, 0);
 
@@ -102,6 +106,8 @@ test("SquatTracker freezes counting with frame-legs when ankles are missing", ()
   const gated = tracker.update(
     squatFrame((t += 100), 0.5, {
       overrides: {
+        [POSE_INDEX.LEFT_KNEE]: { visibility: 0.2 },
+        [POSE_INDEX.RIGHT_KNEE]: { visibility: 0.2 },
         [POSE_INDEX.LEFT_ANKLE]: { visibility: 0.2 },
         [POSE_INDEX.RIGHT_ANKLE]: { visibility: 0.2 },
       },
@@ -111,6 +117,7 @@ test("SquatTracker freezes counting with frame-legs when ankles are missing", ()
   assert.equal(gated.gateOk, false);
   assert.equal(gated.guidance, "frame-legs");
   assert.equal(gated.reps, 0);
+  assert.equal(gated.metrics["missingKnees"], 1);
 });
 
 test("SquatTracker world knee angle path counts a rep when depth is borderline", () => {
@@ -189,14 +196,25 @@ test("SquatTracker refuses to calibrate from a squatting pose", () => {
   assert.equal(out.gateOk, true);
 });
 
-test("SquatTracker raises the baseline when the user stands taller than calibration", () => {
+test("SquatTracker smoothly raises the baseline when the user stands taller than calibration", () => {
   const tracker = new SquatTracker();
-  const t = calibrate(tracker, 0);
+  let t = calibrate(tracker, 0);
 
-  const taller = tracker.update(squatFrame(t + 100, 0.45));
-  assert.equal(taller.phase, "standing");
-  assert.equal(taller.metrics["baselineHipMidY"], 0.45);
-  assert.equal(taller.progress, 0);
+  // First taller frame adapts gently via EMA rather than snapping on a single frame.
+  const firstTaller = tracker.update(squatFrame((t += 100), 0.45));
+  assert.equal(firstTaller.phase, "standing");
+  assert.ok(firstTaller.metrics["baselineHipMidY"]! < 0.5);
+  assert.ok(firstTaller.metrics["baselineHipMidY"]! > 0.45);
+  assert.equal(firstTaller.progress, 0);
+
+  // Sustained taller standing converges smoothly toward 0.45.
+  let latest = firstTaller;
+  for (let i = 0; i < 45; i += 1) {
+    latest = tracker.update(squatFrame((t += 50), 0.45));
+  }
+  assert.equal(latest.phase, "standing");
+  assert.ok(latest.metrics["baselineHipMidY"]! < 0.455);
+  assert.equal(latest.progress, 0);
 });
 
 test("SquatTracker scores 0 reps on rigid downward+upward translation with straight 180 deg knees", () => {
@@ -398,4 +416,342 @@ test("SquatTracker scores 0 reps when worldLandmarks is truncated before RIGHT_A
     assert.equal(out.metrics["worldKneeMax"], 180);
     assert.equal(out.metrics["worldKneeAngle"], 180);
   }
+});
+
+test("SquatTracker counts reps in knee-up desk mode with no ankles visible", () => {
+  const tracker = new SquatTracker();
+  const noAnkleOverrides = {
+    [POSE_INDEX.LEFT_ANKLE]: { y: 1.15, visibility: 0.1 },
+    [POSE_INDEX.RIGHT_ANKLE]: { y: 1.15, visibility: 0.1 },
+  };
+  let t = 0;
+
+  const c1 = tracker.update(
+    squatFrame(t, 0.5, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  assert.equal(c1.phase, "calibrating");
+  assert.equal(c1.metrics["calibrationProgress"], 0);
+
+  const c2 = tracker.update(
+    squatFrame((t += 250), 0.5, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  assert.equal(c2.phase, "calibrating");
+  assert.equal(c2.metrics["calibrationProgress"], 0.5);
+
+  const ready = tracker.update(
+    squatFrame((t += 250), 0.5, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  assert.equal(ready.phase, "standing");
+  assert.equal(ready.gateOk, true);
+  assert.equal(ready.metrics["ankleMode"], 0);
+  assert.ok(Number.isFinite(ready.metrics["targetHipY"]));
+  assert.ok(Number.isFinite(ready.metrics["standHipY"]));
+  assert.ok(ready.metrics["standHipY"]! < ready.metrics["targetHipY"]!);
+  assert.equal(ready.metrics["depthRatio"], 0);
+
+  // Squat down and back up with ankles still off-screen (knee-up desk framing).
+  tracker.update(
+    squatFrame((t += 100), 0.56, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  const desc = tracker.update(
+    squatFrame((t += 120), 0.56, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  assert.equal(desc.phase, "descending");
+
+  const bottom = tracker.update(
+    squatFrame((t += 100), 0.62, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  assert.equal(bottom.phase, "bottom");
+  assert.equal(bottom.progress, 1);
+  assert.equal(bottom.metrics["depthRatio"], 1);
+  assert.equal(bottom.metrics["ankleMode"], 0);
+
+  const asc = tracker.update(
+    squatFrame((t += 100), 0.56, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  assert.equal(asc.phase, "ascending");
+
+  tracker.update(
+    squatFrame((t += 100), 0.51, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  const done = tracker.update(
+    squatFrame((t += 80), 0.51, {
+      worldKneeAngle: 180,
+      overrides: noAnkleOverrides,
+    }),
+  );
+  assert.equal(done.phase, "standing");
+  assert.equal(done.reps, 1);
+  assert.equal(done.repCompleted, true);
+});
+
+test("SquatTracker counts reps under front-facing noisy worldLandmarks knee angles", () => {
+  const tracker = new SquatTracker();
+  let t = 0;
+
+  // Standing with lite 3D noise reading 144 deg (>= 138 deg) calibrates cleanly.
+  tracker.update(squatFrame(t, 0.5, { worldKneeAngle: 144 }));
+  tracker.update(squatFrame((t += 250), 0.5, { worldKneeAngle: 144 }));
+  const ready = tracker.update(squatFrame((t += 250), 0.5, { worldKneeAngle: 144 }));
+  assert.equal(ready.phase, "standing");
+  assert.equal(ready.gateOk, true);
+
+  // Squatting while noisy front-facing 3D angle reads 152 deg (< 166 deg contradict limit).
+  tracker.update(squatFrame((t += 100), 0.56, { worldKneeAngle: 152 }));
+  const desc = tracker.update(squatFrame((t += 120), 0.56, { worldKneeAngle: 152 }));
+  assert.equal(desc.phase, "descending");
+
+  const bottom = tracker.update(squatFrame((t += 100), 0.62, { worldKneeAngle: 152 }));
+  assert.equal(bottom.phase, "bottom");
+
+  const asc = tracker.update(squatFrame((t += 100), 0.56, { worldKneeAngle: 148 }));
+  assert.equal(asc.phase, "ascending");
+
+  tracker.update(squatFrame((t += 100), 0.51, { worldKneeAngle: 144 }));
+  const counted = tracker.update(squatFrame((t += 80), 0.51, { worldKneeAngle: 144 }));
+  assert.equal(counted.phase, "standing");
+  assert.equal(counted.reps, 1);
+  assert.equal(counted.repCompleted, true);
+});
+
+test("SquatTracker is distance-invariant when stepping back and ignores single-frame upward spikes", () => {
+  const tracker = new SquatTracker();
+  let t = calibrate(tracker, 0);
+
+  // Step 20% farther back: body spans shrink to 0.8x, ratios remain invariant.
+  const steppedBack = tracker.update(
+    makePoseFrame((t += 100), {
+      [POSE_INDEX.LEFT_SHOULDER]: { x: 0.42, y: 0.3 },
+      [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.58, y: 0.3 },
+      [POSE_INDEX.LEFT_HIP]: { x: 0.444, y: 0.5 },
+      [POSE_INDEX.RIGHT_HIP]: { x: 0.556, y: 0.5 },
+      [POSE_INDEX.LEFT_KNEE]: { x: 0.444, y: 0.676 },
+      [POSE_INDEX.RIGHT_KNEE]: { x: 0.556, y: 0.676 },
+      [POSE_INDEX.LEFT_ANKLE]: { x: 0.444, y: 0.86 },
+      [POSE_INDEX.RIGHT_ANKLE]: { x: 0.556, y: 0.86 },
+    }),
+  );
+  assert.equal(steppedBack.phase, "standing");
+  assert.ok(steppedBack.metrics["depth"]! < 0.01);
+
+  // Wild single-frame upward spike (> 1.35x baseline) must not ratchet baseline.
+  const baselineBeforeSpike = steppedBack.metrics["baselineAnkleHipDistanceY"];
+  const spike = tracker.update(
+    makePoseFrame((t += 100), {
+      [POSE_INDEX.LEFT_SHOULDER]: { x: 0.42, y: 0.1 },
+      [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.58, y: 0.1 },
+      [POSE_INDEX.LEFT_HIP]: { x: 0.444, y: 0.25 },
+      [POSE_INDEX.RIGHT_HIP]: { x: 0.556, y: 0.25 },
+      [POSE_INDEX.LEFT_KNEE]: { x: 0.444, y: 0.676 },
+      [POSE_INDEX.RIGHT_KNEE]: { x: 0.556, y: 0.676 },
+      [POSE_INDEX.LEFT_ANKLE]: { x: 0.444, y: 0.86 },
+      [POSE_INDEX.RIGHT_ANKLE]: { x: 0.556, y: 0.86 },
+    }),
+  );
+  assert.equal(spike.metrics["baselineAnkleHipDistanceY"], baselineBeforeSpike);
+
+  // Normal standing frame after spike still reads depth ~0 in standing.
+  const afterSpike = tracker.update(
+    makePoseFrame((t += 100), {
+      [POSE_INDEX.LEFT_SHOULDER]: { x: 0.42, y: 0.3 },
+      [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.58, y: 0.3 },
+      [POSE_INDEX.LEFT_HIP]: { x: 0.444, y: 0.5 },
+      [POSE_INDEX.RIGHT_HIP]: { x: 0.556, y: 0.5 },
+      [POSE_INDEX.LEFT_KNEE]: { x: 0.444, y: 0.676 },
+      [POSE_INDEX.RIGHT_KNEE]: { x: 0.556, y: 0.676 },
+      [POSE_INDEX.LEFT_ANKLE]: { x: 0.444, y: 0.86 },
+      [POSE_INDEX.RIGHT_ANKLE]: { x: 0.556, y: 0.86 },
+    }),
+  );
+  assert.equal(afterSpike.phase, "standing");
+  assert.ok(afterSpike.metrics["depth"]! < 0.01);
+
+  // Moderate single-frame upward jitter (~1.19x baseline, inside spike cap) also
+  // expands only gently via EMA and must not trap normal standing in descending.
+  tracker.update(
+    makePoseFrame((t += 100), {
+      [POSE_INDEX.LEFT_SHOULDER]: { x: 0.42, y: 0.25 },
+      [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.58, y: 0.25 },
+      [POSE_INDEX.LEFT_HIP]: { x: 0.444, y: 0.43 },
+      [POSE_INDEX.RIGHT_HIP]: { x: 0.556, y: 0.43 },
+      [POSE_INDEX.LEFT_KNEE]: { x: 0.444, y: 0.676 },
+      [POSE_INDEX.RIGHT_KNEE]: { x: 0.556, y: 0.676 },
+      [POSE_INDEX.LEFT_ANKLE]: { x: 0.444, y: 0.86 },
+      [POSE_INDEX.RIGHT_ANKLE]: { x: 0.556, y: 0.86 },
+    }),
+  );
+  const afterModerateJitter = tracker.update(
+    makePoseFrame((t += 100), {
+      [POSE_INDEX.LEFT_SHOULDER]: { x: 0.42, y: 0.3 },
+      [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.58, y: 0.3 },
+      [POSE_INDEX.LEFT_HIP]: { x: 0.444, y: 0.5 },
+      [POSE_INDEX.RIGHT_HIP]: { x: 0.556, y: 0.5 },
+      [POSE_INDEX.LEFT_KNEE]: { x: 0.444, y: 0.676 },
+      [POSE_INDEX.RIGHT_KNEE]: { x: 0.556, y: 0.676 },
+      [POSE_INDEX.LEFT_ANKLE]: { x: 0.444, y: 0.86 },
+      [POSE_INDEX.RIGHT_ANKLE]: { x: 0.556, y: 0.86 },
+    }),
+  );
+  assert.equal(afterModerateJitter.phase, "standing");
+  assert.ok(afterModerateJitter.metrics["depth"]! < 0.03);
+});
+
+test("SquatTracker seamlessly finishes a rep via thigh fallback if ankles disappear mid-squat", () => {
+  const tracker = new SquatTracker();
+  let t = calibrate(tracker, 0);
+
+  // Start descending with ankles visible.
+  tracker.update(squatFrame((t += 100), 0.56));
+  const desc = tracker.update(squatFrame((t += 120), 0.56));
+  assert.equal(desc.phase, "descending");
+  assert.equal(desc.metrics["ankleMode"], 1);
+
+  // Ankles drop out mid-squat: continues cleanly via thigh tracking without framing reset.
+  const noAnkles = {
+    [POSE_INDEX.LEFT_ANKLE]: { y: 1.15, visibility: 0.1 },
+    [POSE_INDEX.RIGHT_ANKLE]: { y: 1.15, visibility: 0.1 },
+  };
+  const bottom = tracker.update(
+    squatFrame((t += 100), 0.62, { overrides: noAnkles }),
+  );
+  assert.equal(bottom.phase, "bottom");
+  assert.equal(bottom.gateOk, true);
+  assert.equal(bottom.metrics["ankleMode"], 0);
+
+  const asc = tracker.update(
+    squatFrame((t += 100), 0.56, { overrides: noAnkles }),
+  );
+  assert.equal(asc.phase, "ascending");
+
+  tracker.update(squatFrame((t += 100), 0.51, { overrides: noAnkles }));
+  const done = tracker.update(squatFrame((t += 80), 0.51, { overrides: noAnkles }));
+  assert.equal(done.phase, "standing");
+  assert.equal(done.reps, 1);
+  assert.equal(done.repCompleted, true);
+});
+
+test("Squat HUD guidance and visual tone cover framing, calibrating, standing, descending, bottom, and ascending", () => {
+  assert.equal(
+    resolveExerciseVisualTone("squat", "framing", false, { missingHips: 0, missingKnees: 1 }),
+    "warning",
+  );
+  assert.match(
+    formatSessionGuidance("frame-legs", undefined, 0, {
+      exerciseId: "squat",
+      phase: "framing",
+      gateOk: false,
+      progress: 0,
+      metrics: { missingHips: 0, missingKnees: 1 },
+    }),
+    /已检测到髋部/,
+  );
+
+  assert.equal(
+    resolveExerciseVisualTone("squat", "calibrating", false, {}),
+    "calibrating",
+  );
+  assert.match(
+    formatSessionGuidance("start-stand", undefined, 0, {
+      exerciseId: "squat",
+      phase: "calibrating",
+      gateOk: false,
+      progress: 0,
+      metrics: {},
+    }),
+    /校准深蹲基准高度/,
+  );
+
+  assert.equal(
+    resolveExerciseVisualTone("squat", "standing", true, { depthRatio: 0.1 }),
+    "active",
+  );
+  assert.match(
+    formatSessionGuidance("squat-down", undefined, 0, {
+      exerciseId: "squat",
+      phase: "standing",
+      gateOk: true,
+      progress: 0.1,
+      metrics: { depthRatio: 0.1 },
+    }),
+    /站姿就绪/,
+  );
+  assert.match(
+    formatSessionGuidance("squat-down", undefined, 0, {
+      exerciseId: "squat",
+      phase: "standing",
+      gateOk: true,
+      progress: 0.4,
+      metrics: { depthRatio: 0.4 },
+    }),
+    /正在下蹲/,
+  );
+
+  assert.equal(
+    resolveExerciseVisualTone("squat", "descending", true, {}),
+    "active",
+  );
+  assert.match(
+    formatSessionGuidance("squat-deeper", undefined, 0, {
+      exerciseId: "squat",
+      phase: "descending",
+      gateOk: true,
+      progress: 0.6,
+      metrics: {},
+    }),
+    /继续蹲低一点/,
+  );
+
+  assert.equal(
+    resolveExerciseVisualTone("squat", "bottom", true, { reachedBottom: 1 }),
+    "success",
+  );
+  assert.match(
+    formatSessionGuidance("stand-up", undefined, 0, {
+      exerciseId: "squat",
+      phase: "bottom",
+      gateOk: true,
+      progress: 1,
+      metrics: { reachedBottom: 1 },
+    }),
+    /蹲底到位/,
+  );
+
+  assert.equal(
+    resolveExerciseVisualTone("squat", "ascending", true, { reachedBottom: 1 }),
+    "return",
+  );
+  assert.match(
+    formatSessionGuidance("stand-tall", undefined, 0, {
+      exerciseId: "squat",
+      phase: "ascending",
+      gateOk: true,
+      progress: 0.5,
+      metrics: { reachedBottom: 1 },
+    }),
+    /起身中/,
+  );
 });

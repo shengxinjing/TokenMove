@@ -1,15 +1,23 @@
+import { ChestOpenTracker } from "./chest-open.js";
+import { NeckTiltTracker } from "./neck-tilt.js";
 import { NeckWriteTracker } from "./neck-write.js";
 import { OverheadReachTracker } from "./overhead-reach.js";
+import { PunchBagTracker } from "./punch-bag.js";
 import { ShoulderShrugTracker } from "./shoulder-shrug.js";
+import { SideBendTracker } from "./side-bend.js";
 import { SquatTracker } from "./squat.js";
 import type { ExerciseId, ExerciseTracker, GuidanceCode } from "./types.js";
 
 export interface ExerciseDefinition {
   readonly id: ExerciseId;
   readonly name: string;
+  readonly category: "desk" | "active";
   readonly badge: string;
+  readonly featuredTag?: string;
   readonly targetReps: number;
+  readonly unitLabel: string;
   readonly estimatedDurationLabel: string;
+  readonly accent: "mint" | "sky" | "amber" | "coral";
   readonly framingHint: string;
   readonly startGuidance: GuidanceCode;
   readonly steps: readonly string[];
@@ -18,41 +26,32 @@ export interface ExerciseDefinition {
 
 export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
   {
-    id: "overhead-reach",
-    name: "桌面举手伸展",
-    badge: "1A · 工位零挪动",
-    targetReps: 8,
-    estimatedDurationLabel: "约 30 秒",
-    framingHint: "肩、肘、腕入镜即可",
-    startGuidance: "start-rest",
+    id: "neck-write",
+    name: "下巴写「米」",
+    category: "desk",
+    badge: "颈椎活络",
+    targetReps: 3,
+    unitLabel: "个",
+    estimatedDurationLabel: "约 40 秒",
+    accent: "mint",
+    framingHint: "正对镜头看屏幕中央，面部完整入镜，动作慢一点",
+    startGuidance: "neck-center",
     steps: [
-      "双手自然放下，坐正或原地站立",
-      "双腕举过耳线 / 头顶并保持约 1 秒",
-      "慢慢放下双手回到肩下完成 1 次",
+      "正对镜头看屏幕中央，保持静止完成校准",
+      "跟着亮起方向用下巴写横、竖、撇、捺，每识别一步实时亮绿",
+      "8 个方向全部亮绿即完成 1 个「米」，回正后再写下一个，共 3 个",
     ],
-    createTracker: () => new OverheadReachTracker(),
-  },
-  {
-    id: "squat",
-    name: "深蹲",
-    badge: "1B · 步退全身",
-    targetReps: 10,
-    estimatedDurationLabel: "约 45 秒",
-    framingHint: "后退 1.5-2 米，肩、髋、膝、脚踝入镜",
-    startGuidance: "start-stand",
-    steps: [
-      "后退 1.5-2 米站直完成姿态校准",
-      "屈髋下蹲，膝盖朝脚尖方向",
-      "起身完全站直完成 1 次",
-    ],
-    createTracker: () => new SquatTracker(),
+    createTracker: () => new NeckWriteTracker(),
   },
   {
     id: "shoulder-shrug",
     name: "耸肩放松",
-    badge: "1C · 工位零挪动",
+    category: "desk",
+    badge: "肩颈解压",
     targetReps: 10,
+    unitLabel: "次",
     estimatedDurationLabel: "约 30 秒",
+    accent: "sky",
     framingHint: "坐正或站直，面部与双肩入镜，双手自然放下",
     startGuidance: "shrug-ready",
     steps: [
@@ -63,19 +62,113 @@ export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
     createTracker: () => new ShoulderShrugTracker(),
   },
   {
-    id: "neck-write",
-    name: "下巴写「米」",
-    badge: "1D · 颈椎活动",
-    targetReps: 3,
+    id: "side-bend",
+    name: "坐姿侧腰伸展",
+    category: "desk",
+    badge: "侧腰拉伸",
+    targetReps: 8,
+    unitLabel: "次",
     estimatedDurationLabel: "约 40 秒",
-    framingHint: "坐正看屏幕，面部与双肩入镜，动作慢一点",
-    startGuidance: "neck-center",
+    accent: "mint",
+    framingHint: "坐正面向镜头，头部、双肩与抬起手臂入镜即可",
+    startGuidance: "side-bend-ready",
     steps: [
-      "坐正看屏幕，下巴停在屏幕「米」字中心完成校准",
-      "跟着亮起方向用下巴写横、竖、撇、捺，每识别一步实时亮绿",
-      "8 个方向全部亮绿即完成 1 个「米」，回正后再写下一个，共 3 个",
+      "坐正面向镜头完成校准，举起外侧手臂过头顶",
+      "跟着提示向目标侧轻轻弯腰拉伸，保持约 0.7 秒",
+      "慢慢回正并换另一侧交替完成，共 8 次",
     ],
-    createTracker: () => new NeckWriteTracker(),
+    createTracker: () => new SideBendTracker(),
+  },
+  {
+    id: "neck-tilt",
+    name: "左右歪头拉伸",
+    category: "desk",
+    badge: "颈侧放松",
+    targetReps: 10,
+    unitLabel: "次",
+    estimatedDurationLabel: "约 35 秒",
+    accent: "sky",
+    framingHint: "正对镜头坐正，面部与双肩入镜，动作轻缓",
+    startGuidance: "neck-tilt-ready",
+    steps: [
+      "正对镜头坐正、双肩放平，保持静止完成校准",
+      "保持肩膀不动，耳朵向提示方向轻轻靠拢并停顿一下",
+      "缓慢回正头部再换另一侧交替拉伸，共 10 次",
+    ],
+    createTracker: () => new NeckTiltTracker(),
+  },
+  {
+    id: "overhead-reach",
+    name: "桌面举手伸展",
+    category: "desk",
+    badge: "上肢伸展",
+    targetReps: 8,
+    unitLabel: "次",
+    estimatedDurationLabel: "约 30 秒",
+    accent: "amber",
+    framingHint: "肩、肘、腕入镜即可",
+    startGuidance: "start-rest",
+    steps: [
+      "双手自然放下，坐正或原地站立",
+      "双腕举过耳线 / 头顶并保持约 1 秒",
+      "慢慢放下双手回到肩下完成 1 次",
+    ],
+    createTracker: () => new OverheadReachTracker(),
+  },
+  {
+    id: "chest-open",
+    name: "W 字扩胸开肩",
+    category: "desk",
+    badge: "挺胸开肩",
+    targetReps: 20,
+    unitLabel: "次",
+    estimatedDurationLabel: "约 50 秒",
+    accent: "mint",
+    framingHint: "坐正或站直，双肩、双肘与双手入镜即可",
+    startGuidance: "chest-start",
+    steps: [
+      "双手曲肘在胸前合拢，手腕与手肘保持在胸肩高度",
+      "双臂向两侧展开成 W 字扩胸，夹紧肩胛骨停顿一下",
+      "双手合拢回到胸前完成 1 次，共 20 次",
+    ],
+    createTracker: () => new ChestOpenTracker(),
+  },
+  {
+    id: "punch-bag",
+    name: "沙袋出拳",
+    category: "active",
+    badge: "虚拟沙袋",
+    featuredTag: "互动",
+    targetReps: 16,
+    unitLabel: "拳",
+    estimatedDurationLabel: "约 35 秒",
+    accent: "coral",
+    framingHint: "坐姿略留臂距或原地站立，头部、双肩与双拳入镜即可",
+    startGuidance: "punch-ready",
+    steps: [
+      "抬起双拳护在胸前，面向屏幕中的虚拟沙袋完成起手",
+      "跟着沙袋靶心提示左右交替直拳击打，击中实时晃动并触发爆裂特效",
+      "出拳后顺势收拳回防，左右交替打满 16 拳完成解压",
+    ],
+    createTracker: () => new PunchBagTracker(),
+  },
+  {
+    id: "squat",
+    name: "深蹲",
+    category: "active",
+    badge: "步退全身",
+    targetReps: 10,
+    unitLabel: "次",
+    estimatedDurationLabel: "约 45 秒",
+    accent: "amber",
+    framingHint: "后退约 1-1.5 米，肩、髋、双膝入镜即可（无需拍到脚踝）",
+    startGuidance: "start-stand",
+    steps: [
+      "后退约 1-1.5 米站直完成校准（拍到膝盖即可，无需脚踝）",
+      "屈髋下蹲，膝盖朝脚尖方向",
+      "起身完全站直完成 1 次",
+    ],
+    createTracker: () => new SquatTracker(),
   },
 ];
 
@@ -85,4 +178,17 @@ export function getExerciseDefinition(id: ExerciseId): ExerciseDefinition {
     return EXERCISE_CATALOG[0]!;
   }
   return found;
+}
+
+export function resolveExerciseIdFromQuery(
+  raw: string | null | undefined,
+): ExerciseId {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    const found = EXERCISE_CATALOG.find((item) => item.id === trimmed);
+    if (found) {
+      return found.id;
+    }
+  }
+  return EXERCISE_CATALOG[0]!.id;
 }

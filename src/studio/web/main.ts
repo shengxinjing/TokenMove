@@ -1,23 +1,35 @@
 import { StudioAudioCoach } from "./audio.js";
+import { initAuthorModal } from "./author-modal.js";
 import {
   CameraCancelledError,
+  type CameraFacingMode,
   CameraStartError,
   type CameraSessionHandle,
+  resolveEffectiveFacingMode,
   startCamera,
 } from "./camera.js";
-import { playCompletionChime, playStepChime } from "./chime.js";
+import { playCompletionChime, playPunchImpact, playStepChime } from "./chime.js";
 import {
   EXERCISE_CATALOG,
   type ExerciseDefinition,
   getExerciseDefinition,
+  resolveExerciseIdFromQuery,
 } from "./exercises/catalog.js";
 import type { ExerciseId } from "./exercises/types.js";
-import { formatGuidance, formatPhase, formatSessionGuidance } from "./hud.js";
+import {
+  formatGuidance,
+  formatPhase,
+  formatSessionGuidance,
+  resolveExerciseVisualTone,
+} from "./hud.js";
 import {
   clearPoseOverlay,
+  createExerciseOverlayVisualState,
   createNeckWriteOverlayVisualState,
   drawPoseOverlay,
+  resetExerciseOverlayVisualState,
   resetNeckWriteOverlayVisualState,
+  updateExerciseOverlayVisualState,
   updateNeckWriteOverlayVisualState,
 } from "./overlay.js";
 import {
@@ -44,7 +56,7 @@ const PREPARE_TIMEOUT_MS = 30_000;
 const API_TIMEOUT_MS = 8_000;
 const STATUS_TIMEOUT_MS = 3_000;
 const PRE_START_STATUS_TIMEOUT_MS = 1_500;
-const DEFAULT_INTERVAL_MINUTES = 45;
+const DEFAULT_INTERVAL_MINUTES = 30;
 
 interface DaemonStatusResponse {
   ok?: boolean;
@@ -60,6 +72,8 @@ interface DaemonStatusResponse {
   intervalMinutes?: number | null;
   intervalElapsedMs?: number;
   intervalRemainingMs?: number | null;
+  presenceMode?: "native" | "manual-fallback";
+  presenceReason?: string | null;
   stats?: {
     completedCount?: number;
     snoozedCount?: number;
@@ -94,17 +108,24 @@ function optionalGetElement<T extends HTMLElement>(id: string): T | null {
 
 const videoEl = mustGetElement<HTMLVideoElement>("camera-video");
 const canvasEl = mustGetElement<HTMLCanvasElement>("pose-overlay");
+const cameraCardEl = document.querySelector<HTMLDivElement>(".camera-card");
 const stagePlaceholderEl = mustGetElement<HTMLDivElement>("stage-placeholder");
 const stageBadgeEl = mustGetElement<HTMLSpanElement>("stage-badge");
 const stageTitleEl = mustGetElement<HTMLHeadingElement>("stage-title");
 const stageDescEl = mustGetElement<HTMLParagraphElement>("stage-desc");
 const hudBannerEl = mustGetElement<HTMLDivElement>("hud-banner");
 const hudGuidanceEl = mustGetElement<HTMLParagraphElement>("hud-guidance");
+const mobileLiveHudEl = optionalGetElement<HTMLDivElement>("mobile-live-hud");
+const mobileLiveExerciseEl = optionalGetElement<HTMLSpanElement>("mobile-live-exercise");
+const mobileLiveRepsEl = optionalGetElement<HTMLSpanElement>("mobile-live-reps");
+const staticHomeLinkEl = optionalGetElement<HTMLAnchorElement>("static-home-link");
+const cameraFlipBtnEl = optionalGetElement<HTMLButtonElement>("camera-flip-btn");
 const daemonStatusBadgeEl = mustGetElement<HTMLSpanElement>("daemon-status-badge");
 const modeBadgeEl = mustGetElement<HTMLSpanElement>("mode-badge");
 const bgmToggleBtnEl = optionalGetElement<HTMLButtonElement>("bgm-toggle-btn");
 const voiceToggleBtnEl = optionalGetElement<HTMLButtonElement>("voice-toggle-btn");
 const exerciseListEl = mustGetElement<HTMLDivElement>("exercise-list");
+const exerciseSelectorHintEl = optionalGetElement<HTMLSpanElement>("exercise-selector-hint");
 const exerciseStepsEl = mustGetElement<HTMLOListElement>("exercise-steps");
 const framingHintEl = mustGetElement<HTMLParagraphElement>("framing-hint");
 const repCountEl = mustGetElement<HTMLSpanElement>("rep-count");
@@ -128,21 +149,34 @@ const intervalMinutesInputEl = optionalGetElement<HTMLInputElement>("interval-mi
 const saveScheduleBtnEl = optionalGetElement<HTMLButtonElement>("save-schedule-btn");
 const scheduleFeedbackEl = optionalGetElement<HTMLParagraphElement>("schedule-feedback");
 
+const isStaticRuntime =
+  document
+    .querySelector('meta[name="tokenmove-runtime"]')
+    ?.getAttribute("content") === "static";
 const searchParams = new URLSearchParams(window.location.search);
 const rawBreakId = searchParams.get("breakId");
 const urlBreakId: string | null =
-  rawBreakId !== null && BREAK_ID_PATTERN.test(rawBreakId) ? rawBreakId : null;
+  !isStaticRuntime && rawBreakId !== null && BREAK_ID_PATTERN.test(rawBreakId)
+    ? rawBreakId
+    : null;
 let activeBreakId: string | null = urlBreakId;
 const debugEnabled = searchParams.get("debug") === "1";
 
 let viewState: StudioViewState = "idle";
-let selectedExerciseId: ExerciseId = "overhead-reach";
+let selectedExerciseId: ExerciseId = resolveExerciseIdFromQuery(
+  searchParams.get("exercise"),
+);
+let cameraFacingMode: CameraFacingMode = "user";
+let cameraFlipInFlight = false;
+let wakeLockSentinel: WakeLockSentinel | null = null;
+let wakeLockRequestSeq = 0;
 let runToken = 0;
 let activeRunAbort: AbortController | null = null;
 let cameraHandle: CameraSessionHandle | null = null;
 let session: ExerciseSession | null = null;
 const audioCoach = new StudioAudioCoach();
 const neckOverlayVisualState = createNeckWriteOverlayVisualState();
+const exerciseOverlayVisualState = createExerciseOverlayVisualState();
 let rafId: number | null = null;
 let tickIntervalId: number | null = null;
 let lastInferAtMs = 0;
@@ -160,10 +194,11 @@ let daemonSnoozeMinutes: number | null = null;
 let daemonSnoozeCount: number | null = null;
 let daemonCycleStartedAtMs: number | null = null;
 let daemonCycleGeneration: number | null = null;
-let daemonTriggerMode: TriggerMode = "token";
-let daemonIntervalMinutes: number | null = null;
+let daemonTriggerMode: TriggerMode = "interval";
+let daemonIntervalMinutes: number | null = DEFAULT_INTERVAL_MINUTES;
 let daemonIntervalRemainingMs: number | null = null;
-let draftTriggerMode: TriggerMode = "token";
+let daemonPresenceMode: "native" | "manual-fallback" | null = null;
+let draftTriggerMode: TriggerMode = "interval";
 let draftIntervalMinutes = String(DEFAULT_INTERVAL_MINUTES);
 let scheduleDirty = false;
 let settingsSaving = false;
@@ -205,6 +240,12 @@ function updateStartButtonIdleLabel(): void {
 }
 
 function updateModeBadge(): void {
+  if (isStaticRuntime) {
+    modeBadgeEl.textContent = "网页/手机版 · 本地离线推理";
+    modeBadgeEl.classList.remove("badge-break");
+    modeBadgeEl.title = "";
+    return;
+  }
   if (staleUrlNotice !== null) {
     if (activeBreakId) {
       modeBadgeEl.textContent = `原通知已过期 · 核销编号: ${activeBreakId}`;
@@ -339,17 +380,25 @@ function parseIntervalMinutes(raw: string): number | null {
 }
 
 function formatScheduleSummary(): string {
+  const fallbackNote =
+    daemonPresenceMode === "manual-fallback"
+      ? "（自动在座检测受限，支持手动打卡）"
+      : "";
   if (daemonTriggerMode === "interval") {
-    return daemonIntervalMinutes !== null
-      ? `当前：定时间隔 · 每 ${daemonIntervalMinutes} 分钟`
-      : "当前：定时间隔";
+    const base =
+      daemonIntervalMinutes !== null
+        ? `当前：定时间隔 · 每 ${daemonIntervalMinutes} 分钟`
+        : "当前：定时间隔";
+    return `${base}${fallbackNote}`;
   }
   if (daemonTriggerMode === "hybrid") {
-    return daemonIntervalMinutes !== null
-      ? `当前：混合触发 · Token 满额或每 ${daemonIntervalMinutes} 分钟`
-      : "当前：混合触发";
+    const base =
+      daemonIntervalMinutes !== null
+        ? `当前：混合触发 · Token 满额或每 ${daemonIntervalMinutes} 分钟`
+        : "当前：混合触发";
+    return `${base}${fallbackNote}`;
   }
-  return "当前：按 Token 满额触发";
+  return `当前：按 Token 满额触发${fallbackNote}`;
 }
 
 function renderScheduleControls(): void {
@@ -463,7 +512,7 @@ function buildIdleDescription(detailMessage?: string): string {
     return detailMessage;
   }
   const def = getExerciseDefinition(selectedExerciseId);
-  const baseDesc = `点击右侧「${getIdleStartButtonLabel()}」后才会请求摄像头权限（仅视频，无音频）。${def.framingHint}。`;
+  const baseDesc = `点击「${getIdleStartButtonLabel()}」后才会请求摄像头权限（仅视频，无音频）。${def.framingHint}。`;
   return staleUrlNotice !== null ? `${staleUrlNotice} ${baseDesc}` : baseDesc;
 }
 
@@ -514,10 +563,11 @@ function applyDaemonStatus(status: DaemonStatusResponse): boolean {
     daemonSnoozeCount = null;
     daemonCycleStartedAtMs = null;
     daemonCycleGeneration = null;
-    daemonTriggerMode = "token";
-    daemonIntervalMinutes = null;
+    daemonTriggerMode = "interval";
+    daemonIntervalMinutes = DEFAULT_INTERVAL_MINUTES;
     daemonIntervalRemainingMs = null;
-    draftTriggerMode = "token";
+    daemonPresenceMode = null;
+    draftTriggerMode = "interval";
     draftIntervalMinutes = String(DEFAULT_INTERVAL_MINUTES);
     scheduleDirty = false;
     settingsSaving = false;
@@ -582,6 +632,11 @@ function applyDaemonStatus(status: DaemonStatusResponse): boolean {
     daemonCycleGeneration = status.cycleGeneration;
   }
 
+  daemonPresenceMode =
+    status.presenceMode === "native" || status.presenceMode === "manual-fallback"
+      ? status.presenceMode
+      : null;
+
   applyDaemonScheduleFields(status);
 
   const serverBreakId =
@@ -627,6 +682,9 @@ async function refreshDaemonStatus(
   parentSignal?: AbortSignal,
   options: { allowDuringPreparing?: boolean } = {},
 ): Promise<boolean> {
+  if (isStaticRuntime) {
+    return false;
+  }
   const seq = ++statusRefreshSeq;
   const ctrl = new AbortController();
   const timerId = window.setTimeout(() => ctrl.abort(), timeoutMs);
@@ -674,7 +732,7 @@ function sendBreakStart(
   attemptId: string | null,
   expectedSnoozeCount: number | null,
 ): void {
-  if (!daemonMode || !breakId || !attemptId) {
+  if (isStaticRuntime || !daemonMode || !breakId || !attemptId) {
     return;
   }
   const ctrl = new AbortController();
@@ -713,7 +771,7 @@ function sendBreakCancel(
   attemptId: string | null,
   immediate = false,
 ): void {
-  if (!daemonMode || !breakId || !attemptId) {
+  if (isStaticRuntime || !daemonMode || !breakId || !attemptId) {
     return;
   }
   const dispatchCancel = () => {
@@ -846,7 +904,7 @@ function initScheduleControls(): void {
 }
 
 async function saveScheduleSettings(): Promise<void> {
-  if (!daemonMode || settingsSaving) {
+  if (isStaticRuntime || !daemonMode || settingsSaving) {
     return;
   }
 
@@ -944,20 +1002,257 @@ async function saveScheduleSettings(): Promise<void> {
   }
 }
 
+async function acquireWakeLock(): Promise<void> {
+  if (viewState !== "active" || document.hidden) {
+    return;
+  }
+  const nav = navigator as Navigator & {
+    wakeLock?: { request(type: "screen"): Promise<WakeLockSentinel> };
+  };
+  if (!nav.wakeLock || typeof nav.wakeLock.request !== "function") {
+    return;
+  }
+  const seq = ++wakeLockRequestSeq;
+  try {
+    const sentinel = await nav.wakeLock.request("screen");
+    if (seq !== wakeLockRequestSeq || viewState !== "active" || document.hidden) {
+      void sentinel.release().catch(() => undefined);
+      return;
+    }
+    if (wakeLockSentinel && wakeLockSentinel !== sentinel) {
+      void wakeLockSentinel.release().catch(() => undefined);
+    }
+    wakeLockSentinel = sentinel;
+    sentinel.addEventListener(
+      "release",
+      () => {
+        if (wakeLockSentinel === sentinel) {
+          wakeLockSentinel = null;
+        }
+      },
+      { once: true },
+    );
+  } catch {
+    // Screen Wake Lock is strictly best-effort.
+  }
+}
+
+function releaseWakeLock(): void {
+  wakeLockRequestSeq += 1;
+  if (!wakeLockSentinel) {
+    return;
+  }
+  const sentinel = wakeLockSentinel;
+  wakeLockSentinel = null;
+  void sentinel.release().catch(() => undefined);
+}
+
+function updateCameraAspectFromVideo(): void {
+  if (!cameraCardEl) {
+    return;
+  }
+  if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+    const rawAspect = videoEl.videoWidth / videoEl.videoHeight;
+    const clamped = Math.max(0.56, Math.min(1.78, rawAspect));
+    cameraCardEl.style.setProperty("--camera-aspect", clamped.toFixed(4));
+  }
+}
+
+function resetCameraAspect(): void {
+  cameraCardEl?.style.removeProperty("--camera-aspect");
+}
+
+function applyCameraFacingVisuals(): void {
+  videoEl.classList.toggle("is-unmirrored", cameraFacingMode === "environment");
+  updateCameraFlipButton();
+}
+
+function updateCameraFlipButton(): void {
+  if (!cameraFlipBtnEl) {
+    return;
+  }
+  const isRear = cameraFacingMode === "environment";
+  cameraFlipBtnEl.textContent = isRear ? "后置镜头" : "切换镜头";
+  cameraFlipBtnEl.classList.toggle("is-on", isRear);
+  cameraFlipBtnEl.setAttribute("aria-pressed", isRear ? "true" : "false");
+  cameraFlipBtnEl.disabled =
+    cameraFlipInFlight || viewState === "preparing" || snoozeInFlight;
+}
+
+async function refreshCameraFlipAvailability(): Promise<void> {
+  if (!cameraFlipBtnEl) {
+    return;
+  }
+  const isCoarsePointer =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+  let videoInputCount = 0;
+  try {
+    if (navigator.mediaDevices?.enumerateDevices) {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      videoInputCount = devices.filter((d) => d.kind === "videoinput").length;
+    }
+  } catch {
+    // Ignore device enumeration errors.
+  }
+  cameraFlipBtnEl.hidden = !(isCoarsePointer || videoInputCount > 1);
+  updateCameraFlipButton();
+}
+
+function buildOnTrackEndedHandler(
+  currentRun: number,
+  attemptId: string,
+): () => void {
+  return () => {
+    if (currentRun !== runToken) {
+      return;
+    }
+    const wasActive = viewState === "active";
+    runToken += 1;
+    abortActiveRun();
+    stopMediaAndLoop();
+    clearActiveSessionTracking();
+    if (session) {
+      session.abort(performance.now());
+    }
+    if (wasActive) {
+      cancelActiveAttempt(attemptId);
+    } else {
+      currentAttemptId = null;
+      currentSessionBreakId = null;
+    }
+    setViewState("error", "摄像头连接已断开或权限被系统收回，请确认设备后重试。");
+  };
+}
+
+async function toggleCameraFacingMode(): Promise<void> {
+  if (cameraFlipInFlight || viewState === "preparing" || snoozeInFlight) {
+    return;
+  }
+  const nextFacingMode: CameraFacingMode =
+    cameraFacingMode === "user" ? "environment" : "user";
+
+  if (viewState !== "active") {
+    cameraFacingMode = nextFacingMode;
+    applyCameraFacingVisuals();
+    return;
+  }
+
+  cameraFlipInFlight = true;
+  updateCameraFlipButton();
+
+  const currentRun = runToken;
+  const attemptIdForRun = currentAttemptId ?? createAttemptId(currentRun);
+  const runSignal = activeRunAbort?.signal;
+  const swapAbort = new AbortController();
+  const onRunAbort = () => swapAbort.abort();
+  if (runSignal) {
+    if (runSignal.aborted) {
+      swapAbort.abort();
+    } else {
+      runSignal.addEventListener("abort", onRunAbort, { once: true });
+    }
+  }
+
+  const prevCamera = cameraHandle;
+  cameraHandle = null;
+  prevCamera?.stop();
+  lastVideoTime = -1;
+  clearPoseOverlay(canvasEl);
+
+  try {
+    const nextCam = await startCamera({
+      video: videoEl,
+      facingMode: nextFacingMode,
+      isCancelled: () =>
+        currentRun !== runToken || swapAbort.signal.aborted || document.hidden,
+      signal: swapAbort.signal,
+      onTrackEnded: buildOnTrackEndedHandler(currentRun, attemptIdForRun),
+    });
+
+    if (
+      currentRun !== runToken ||
+      viewState !== "active" ||
+      swapAbort.signal.aborted ||
+      document.hidden
+    ) {
+      nextCam.stop();
+      return;
+    }
+
+    cameraHandle = nextCam;
+    cameraFacingMode = resolveEffectiveFacingMode(nextCam.stream, nextFacingMode);
+    applyCameraFacingVisuals();
+    updateCameraAspectFromVideo();
+    clearPoseOverlay(canvasEl);
+    void refreshCameraFlipAvailability();
+  } catch (error: unknown) {
+    if (currentRun !== runToken) {
+      return;
+    }
+    if (error instanceof CameraCancelledError) {
+      if (document.hidden && viewState === "active") {
+        pauseForVisibilityLoss();
+      }
+      return;
+    }
+    runToken += 1;
+    abortActiveRun();
+    stopMediaAndLoop();
+    clearActiveSessionTracking();
+    if (session) {
+      session.abort(performance.now());
+    }
+    cancelActiveAttempt(attemptIdForRun);
+    const message =
+      error instanceof CameraStartError
+        ? error.message
+        : "切换摄像头失败，已安全释放摄像头，请重试。";
+    setViewState("error", message);
+  } finally {
+    runSignal?.removeEventListener("abort", onRunAbort);
+    cameraFlipInFlight = false;
+    updateCameraFlipButton();
+  }
+}
+
 function init(): void {
+  if (staticHomeLinkEl) {
+    staticHomeLinkEl.hidden = !isStaticRuntime;
+  }
   updateModeBadge();
   updateDaemonStatusBadge();
   updateSnoozeButtonVisibility();
   initScheduleControls();
   renderScheduleControls();
+  applyCameraFacingVisuals();
+  void refreshCameraFlipAvailability();
 
   debugPanelEl.hidden = !debugEnabled;
+  initAuthorModal();
   renderAudioToggleButtons();
   renderExerciseSelector();
   renderExerciseDetails(getExerciseDefinition(selectedExerciseId));
   setViewState("idle");
 
-  void refreshDaemonStatus(STATUS_TIMEOUT_MS);
+  if (!isStaticRuntime) {
+    void refreshDaemonStatus(STATUS_TIMEOUT_MS);
+  }
+
+  videoEl.addEventListener("loadedmetadata", () => {
+    if (viewState === "preparing" || viewState === "active") {
+      updateCameraAspectFromVideo();
+    }
+  });
+  videoEl.addEventListener("resize", () => {
+    if (viewState === "active") {
+      updateCameraAspectFromVideo();
+    }
+  });
+
+  cameraFlipBtnEl?.addEventListener("click", () => {
+    void toggleCameraFacingMode();
+  });
 
   bgmToggleBtnEl?.addEventListener("click", () => {
     audioCoach.setBgmEnabled(!audioCoach.isBgmEnabled(), viewState === "active");
@@ -990,19 +1285,20 @@ function init(): void {
   });
 
   window.addEventListener("focus", () => {
-    if (viewState !== "preparing" && viewState !== "active") {
+    if (!isStaticRuntime && viewState !== "preparing" && viewState !== "active") {
       void refreshDaemonStatus();
     }
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (
-      document.visibilityState === "hidden" &&
-      (viewState === "preparing" || viewState === "active")
-    ) {
-      pauseForVisibilityLoss();
+    if (document.visibilityState === "hidden") {
+      releaseWakeLock();
+      if (viewState === "preparing" || viewState === "active") {
+        pauseForVisibilityLoss();
+      }
     } else if (
       document.visibilityState === "visible" &&
+      !isStaticRuntime &&
       viewState !== "preparing" &&
       viewState !== "active"
     ) {
@@ -1015,6 +1311,7 @@ function init(): void {
     runToken += 1;
     abortActiveRun();
     stopMediaAndLoop();
+    releaseWakeLock();
     clearActiveSessionTracking();
     if (session) {
       session.abort(performance.now());
@@ -1052,51 +1349,269 @@ function renderAudioToggleButtons(): void {
   }
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgEl(
+  tag: string,
+  attrs: Readonly<Record<string, string>>,
+): SVGElement {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, v);
+  }
+  return el;
+}
+
+function createExerciseIconSvg(id: ExerciseId): SVGSVGElement {
+  const svg = svgEl("svg", {
+    viewBox: "0 0 24 24",
+    width: "18",
+    height: "18",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+  }) as SVGSVGElement;
+
+  switch (id) {
+    case "neck-write":
+      svg.append(
+        svgEl("path", { d: "M4 12h16M12 4v16M6.5 6.5l11 11M17.5 6.5l-11 11" }),
+        svgEl("circle", { cx: "12", cy: "12", r: "2.4", fill: "currentColor" }),
+      );
+      break;
+    case "shoulder-shrug":
+      svg.append(
+        svgEl("circle", { cx: "12", cy: "7", r: "2.6" }),
+        svgEl("path", { d: "M5 17c1.8-3 12.2-3 14 0" }),
+        svgEl("path", { d: "M6.5 11.5V7.5M4.8 9.2l1.7-1.7 1.7 1.7" }),
+        svgEl("path", { d: "M17.5 11.5V7.5M15.8 9.2l1.7-1.7 1.7 1.7" }),
+      );
+      break;
+    case "side-bend":
+      svg.append(
+        svgEl("circle", { cx: "9.5", cy: "6.5", r: "2.2" }),
+        svgEl("path", { d: "M12 20c0-4.2-1-7-2.8-9.5" }),
+        svgEl("path", { d: "M11.5 11.5c3-2.5 5.5-5.5 3.5-8" }),
+        svgEl("path", { d: "M6.5 13.5l-2 4" }),
+      );
+      break;
+    case "neck-tilt":
+      svg.append(
+        svgEl("circle", { cx: "9.5", cy: "7.5", r: "3" }),
+        svgEl("path", { d: "M12 11v4M5 17h14" }),
+        svgEl("path", { d: "M14.5 6.5a5 5 0 0 1 2.8 4.2" }),
+      );
+      break;
+    case "overhead-reach":
+      svg.append(
+        svgEl("circle", { cx: "12", cy: "8", r: "2.3" }),
+        svgEl("path", { d: "M12 10.5V20M8 13h8" }),
+        svgEl("path", { d: "M8 13L5.5 4.5M16 13l2.5-8.5" }),
+      );
+      break;
+    case "chest-open":
+      svg.append(
+        svgEl("circle", { cx: "12", cy: "6.5", r: "2.2" }),
+        svgEl("path", { d: "M12 9v10M8.5 11.5h7" }),
+        svgEl("path", { d: "M8.5 11.5L5.5 14 4 8.5M15.5 11.5l3 2.5L20 8.5" }),
+      );
+      break;
+    case "punch-bag":
+      svg.append(
+        svgEl("path", { d: "M15 3v3" }),
+        svgEl("rect", { x: "11.5", y: "6", width: "7", height: "12", rx: "3.2" }),
+        svgEl("circle", { cx: "6.5", cy: "12", r: "2.4", fill: "currentColor" }),
+        svgEl("path", { d: "M3 12h1.2M9.5 12h2" }),
+      );
+      break;
+    case "squat":
+      svg.append(
+        svgEl("circle", { cx: "12", cy: "5", r: "2.2" }),
+        svgEl("path", { d: "M12 7.5l-1 5 4.5 2.8-1.5 5.2M11 12.5l-4 3 1.2 5" }),
+      );
+      break;
+  }
+
+  return svg;
+}
+
 function renderExerciseSelector(): void {
   exerciseListEl.replaceChildren();
 
-  for (const item of EXERCISE_CATALOG) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "exercise-option";
-    btn.dataset.exerciseId = item.id;
-    btn.setAttribute("role", "radio");
-    const isSelected = item.id === selectedExerciseId;
-    btn.setAttribute("aria-checked", isSelected ? "true" : "false");
-    if (isSelected) {
-      btn.classList.add("is-selected");
+  const groups: ReadonlyArray<{
+    category: ExerciseDefinition["category"];
+    title: string;
+    countLabel: string;
+  }> = [
+    {
+      category: "desk",
+      title: "工位热身 · 无需挪座",
+      countLabel: `${EXERCISE_CATALOG.filter((item) => item.category === "desk").length} 项`,
+    },
+    {
+      category: "active",
+      title: "燃脂解压 · 略留空间",
+      countLabel: `${EXERCISE_CATALOG.filter((item) => item.category === "active").length} 项`,
+    },
+  ];
+
+  for (const group of groups) {
+    const items = EXERCISE_CATALOG.filter(
+      (item) => item.category === group.category,
+    );
+    if (items.length === 0) {
+      continue;
     }
 
-    const header = document.createElement("div");
-    header.className = "exercise-option-head";
+    const section = document.createElement("div");
+    section.className = "exercise-group";
+    section.dataset.category = group.category;
 
-    const title = document.createElement("span");
-    title.className = "exercise-option-title";
-    title.textContent = item.name;
+    const groupHead = document.createElement("div");
+    groupHead.className = "exercise-group-head";
 
-    const badge = document.createElement("span");
-    badge.className = "exercise-option-badge";
-    badge.textContent = item.badge;
+    const groupLabelWrap = document.createElement("span");
+    groupLabelWrap.className = "exercise-group-label";
 
-    header.append(title, badge);
+    const groupDot = document.createElement("span");
+    groupDot.className = "exercise-group-dot";
+    groupDot.setAttribute("aria-hidden", "true");
 
-    const meta = document.createElement("div");
-    meta.className = "exercise-option-meta";
-    meta.textContent = `${item.targetReps} 次 · ${item.estimatedDurationLabel}`;
+    const groupTitle = document.createElement("span");
+    groupTitle.textContent = group.title;
 
-    btn.append(header, meta);
+    groupLabelWrap.append(groupDot, groupTitle);
 
-    btn.addEventListener("click", () => {
-      if (viewState === "preparing" || viewState === "active") {
-        return;
+    const groupCount = document.createElement("span");
+    groupCount.className = "exercise-group-count";
+    groupCount.textContent = group.countLabel;
+
+    groupHead.append(groupLabelWrap, groupCount);
+
+    const grid = document.createElement("div");
+    grid.className = "exercise-group-grid";
+
+    for (const item of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "exercise-option";
+      btn.dataset.exerciseId = item.id;
+      btn.dataset.accent = item.accent;
+      btn.setAttribute("role", "radio");
+      const isSelected = item.id === selectedExerciseId;
+      btn.setAttribute("aria-checked", isSelected ? "true" : "false");
+      if (isSelected) {
+        btn.classList.add("is-selected");
       }
-      selectedExerciseId = item.id;
-      renderExerciseSelector();
-      renderExerciseDetails(item);
-      setViewState("idle");
-    });
 
-    exerciseListEl.append(btn);
+      const topRow = document.createElement("div");
+      topRow.className = "exercise-option-top";
+
+      const iconBox = document.createElement("span");
+      iconBox.className = "exercise-option-icon";
+      iconBox.dataset.accent = item.accent;
+      iconBox.setAttribute("aria-hidden", "true");
+      iconBox.append(createExerciseIconSvg(item.id));
+
+      const indicators = document.createElement("span");
+      indicators.className = "exercise-option-indicators";
+
+      if (item.featuredTag) {
+        const featuredPill = document.createElement("span");
+        featuredPill.className = "exercise-option-featured";
+        featuredPill.textContent = item.featuredTag;
+        indicators.append(featuredPill);
+      }
+
+      const activeDot = document.createElement("span");
+      activeDot.className = "exercise-option-dot";
+      activeDot.setAttribute("aria-hidden", "true");
+      indicators.append(activeDot);
+
+      topRow.append(iconBox, indicators);
+
+      const title = document.createElement("span");
+      title.className = "exercise-option-title";
+      title.textContent = item.name;
+
+      const bottomRow = document.createElement("div");
+      bottomRow.className = "exercise-option-bottom";
+
+      const badge = document.createElement("span");
+      badge.className = "exercise-option-badge";
+      badge.textContent = item.badge;
+
+      const meta = document.createElement("span");
+      meta.className = "exercise-option-meta";
+      const compactDuration = item.estimatedDurationLabel.replace(/^约\s*/, "");
+      meta.textContent = `${item.targetReps} ${item.unitLabel} · ${compactDuration}`;
+
+      bottomRow.append(badge, meta);
+
+      btn.append(topRow, title, bottomRow);
+
+      btn.disabled = snoozeInFlight || viewState === "preparing";
+
+      btn.addEventListener("click", () => {
+        if (snoozeInFlight || viewState === "preparing") {
+          return;
+        }
+        if (item.id === selectedExerciseId) {
+          return;
+        }
+        if (viewState === "active") {
+          switchActiveExercise(item);
+          return;
+        }
+        selectedExerciseId = item.id;
+        renderExerciseSelector();
+        renderExerciseDetails(item);
+        setViewState("idle");
+      });
+
+      grid.append(btn);
+    }
+
+    section.append(groupHead, grid);
+    exerciseListEl.append(section);
+  }
+}
+
+function switchActiveExercise(nextDef: ExerciseDefinition): void {
+  if (viewState !== "active" || !session || selectedExerciseId === nextDef.id) {
+    return;
+  }
+
+  const nowMs = Math.max(performance.now(), lastPoseTimestampMs);
+  selectedExerciseId = nextDef.id;
+  const nextSnapshot = session.switchExercise(nextDef.createTracker(), {
+    targetReps: nextDef.targetReps,
+    nowMs,
+  });
+
+  resetNeckWriteOverlayVisualState(neckOverlayVisualState);
+  resetExerciseOverlayVisualState(exerciseOverlayVisualState);
+  clearPoseOverlay(canvasEl);
+
+  renderExerciseSelector();
+  renderExerciseDetails(nextDef);
+  updateCounters(0, nextDef.targetReps, 0, "已切换");
+  if (mobileLiveHudEl) {
+    mobileLiveHudEl.classList.toggle("is-below-topbar", nextDef.id === "neck-write");
+  }
+  hudGuidanceEl.textContent = formatGuidance(nextDef.startGuidance);
+  delete hudBannerEl.dataset.tone;
+  delete phaseBadgeEl.dataset.tone;
+
+  audioCoach.stopVoice();
+  void audioCoach.preloadExercise(nextDef.id, nextDef.targetReps);
+  audioCoach.playExerciseStart(nextDef.id);
+
+  if (debugEnabled) {
+    renderDebug(nextSnapshot);
   }
 }
 
@@ -1132,6 +1647,12 @@ function updateCounters(
   phaseBadgeEl.textContent = phaseLabel;
   const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
   progressFillEl.style.width = `${pct}%`;
+  if (mobileLiveExerciseEl) {
+    mobileLiveExerciseEl.textContent = getExerciseDefinition(selectedExerciseId).name;
+  }
+  if (mobileLiveRepsEl) {
+    mobileLiveRepsEl.textContent = `${reps} / ${targetReps}`;
+  }
 }
 
 function abortActiveRun(): void {
@@ -1146,12 +1667,32 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
   const def = getExerciseDefinition(selectedExerciseId);
   const busy = nextState === "preparing" || nextState === "active";
 
-  updateSelectorDisabled(busy);
+  updateSelectorDisabled(nextState === "preparing" || snoozeInFlight);
+  if (exerciseSelectorHintEl) {
+    exerciseSelectorHintEl.textContent =
+      nextState === "preparing"
+        ? "加载中..."
+        : nextState === "active"
+          ? "练习中可直接切换"
+          : "随时可切换";
+    exerciseSelectorHintEl.classList.toggle("is-live", nextState === "active");
+  }
   startBtnEl.hidden = busy;
   startBtnEl.disabled = snoozeInFlight || busy;
   snoozeBtnEl.disabled = snoozeInFlight;
   cancelBtnEl.hidden = !busy;
   hudBannerEl.hidden = nextState !== "active";
+  if (mobileLiveHudEl) {
+    mobileLiveHudEl.hidden = nextState !== "active";
+    mobileLiveHudEl.classList.toggle(
+      "is-below-topbar",
+      selectedExerciseId === "neck-write",
+    );
+  }
+  if (nextState !== "active") {
+    delete hudBannerEl.dataset.tone;
+    delete phaseBadgeEl.dataset.tone;
+  }
   stagePlaceholderEl.hidden = nextState === "active";
   summaryCardEl.hidden = nextState !== "completed";
   if (nextState !== "completed") {
@@ -1160,6 +1701,7 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
     pendingRetryIsManual = false;
   }
   updateSnoozeButtonVisibility();
+  updateCameraFlipButton();
 
   switch (nextState) {
     case "idle": {
@@ -1176,19 +1718,23 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
       stageBadgeEl.textContent = "准备中";
       stageBadgeEl.dataset.tone = "sky";
       stageTitleEl.textContent = "正在加载本地姿态模型与摄像头";
-      stageDescEl.textContent = "全部模型与 WASM 均从 127.0.0.1 本地加载，不会上传任何画面。";
+      stageDescEl.textContent = isStaticRuntime
+        ? "全部模型与 WASM 均从当前同源本地加载，视频帧不离开浏览器。"
+        : "全部模型与 WASM 均从 127.0.0.1 本地加载，不会上传任何画面。";
       updateCounters(0, def.targetReps, 0, "加载中");
       break;
     }
     case "active": {
       hudGuidanceEl.textContent = formatGuidance(def.startGuidance);
+      void acquireWakeLock();
       break;
     }
     case "completed": {
       stageBadgeEl.textContent = "已完成";
       stageBadgeEl.dataset.tone = "mint";
       stageTitleEl.textContent = "动作核验完成，摄像头已释放";
-      stageDescEl.textContent = detailMessage ?? `已完成 ${def.targetReps} 次${def.name}。`;
+      stageDescEl.textContent =
+        detailMessage ?? `已完成 ${def.targetReps} ${def.unitLabel}${def.name}。`;
       startBtnEl.textContent = "重新开始";
       break;
     }
@@ -1332,32 +1878,16 @@ async function beginSession(): Promise<void> {
     // escape without a matching stop().
     const cam = await startCamera({
       video: videoEl,
+      facingMode: cameraFacingMode,
       isCancelled,
       signal: runAbort.signal,
-      onTrackEnded: () => {
-        if (currentRun !== runToken) {
-          return;
-        }
-        const wasActive = viewState === "active";
-        runToken += 1;
-        if (activeRunAbort === runAbort) {
-          activeRunAbort = null;
-        }
-        stopMediaAndLoop();
-        clearActiveSessionTracking();
-        if (session) {
-          session.abort(performance.now());
-        }
-        if (wasActive) {
-          cancelActiveAttempt(attemptId);
-        } else {
-          currentAttemptId = null;
-          currentSessionBreakId = null;
-        }
-        setViewState("error", "摄像头连接已断开或权限被系统收回，请确认设备后重试。");
-      },
+      onTrackEnded: buildOnTrackEndedHandler(currentRun, attemptId),
     });
     runCamera = cam;
+    cameraFacingMode = resolveEffectiveFacingMode(cam.stream, cameraFacingMode);
+    applyCameraFacingVisuals();
+    updateCameraAspectFromVideo();
+    void refreshCameraFlipAvailability();
 
     if (isCancelled() || document.hidden) {
       clearPrepareTimer();
@@ -1503,6 +2033,7 @@ function startSessionLoops(
     const now = performance.now();
     if (
       !inferenceInFlight &&
+      !cameraFlipInFlight &&
       now - lastInferAtMs >= MIN_INFERENCE_INTERVAL_MS &&
       videoEl.readyState >= 2 &&
       videoEl.videoWidth > 0 &&
@@ -1550,6 +2081,7 @@ function startSessionLoops(
             neckWrite: snapshot.neckWrite,
             neckVisual: neckOverlayVisualState,
             nowMs: inferTimestampMs,
+            mirrored: cameraFacingMode !== "environment",
           });
           if (snapshot.status === "active") {
             if (snapshot.repCompleted) {
@@ -1566,9 +2098,34 @@ function startSessionLoops(
             }
           }
         } else {
-          drawPoseOverlay(canvasEl, videoEl, landmarks);
+          const exerciseOverlay = {
+            exerciseId: selectedExerciseId,
+            phase: snapshot.phase,
+            guidance: snapshot.guidance,
+            progress: snapshot.progress,
+            gateOk: snapshot.gateOk,
+            reps: snapshot.reps,
+            targetReps: snapshot.targetReps,
+            repCompleted: snapshot.repCompleted,
+            metrics: snapshot.metrics,
+          };
+          updateExerciseOverlayVisualState(
+            exerciseOverlayVisualState,
+            exerciseOverlay,
+            inferTimestampMs,
+          );
+          drawPoseOverlay(canvasEl, videoEl, landmarks, {
+            exercise: exerciseOverlay,
+            exerciseVisual: exerciseOverlayVisualState,
+            nowMs: inferTimestampMs,
+            mirrored: cameraFacingMode !== "environment",
+          });
           if (snapshot.status === "active" && snapshot.repCompleted) {
-            playStepChime("rep");
+            if (selectedExerciseId === "punch-bag") {
+              playPunchImpact();
+            } else {
+              playStepChime("rep");
+            }
             audioCoach.playRepCheer(
               selectedExerciseId,
               snapshot.reps,
@@ -1641,7 +2198,23 @@ function applySessionSnapshot(
   hudGuidanceEl.textContent = formatSessionGuidance(
     snapshot.guidance,
     snapshot.neckWrite,
+    snapshot.reps,
+    {
+      exerciseId: selectedExerciseId,
+      phase: snapshot.phase,
+      gateOk: snapshot.gateOk,
+      progress: snapshot.progress,
+      metrics: snapshot.metrics,
+    },
   );
+  const visualTone = resolveExerciseVisualTone(
+    selectedExerciseId,
+    snapshot.phase,
+    snapshot.gateOk,
+    snapshot.metrics,
+  );
+  hudBannerEl.dataset.tone = visualTone;
+  phaseBadgeEl.dataset.tone = visualTone;
 
   if (debugEnabled) {
     renderDebug(snapshot);
@@ -1687,17 +2260,19 @@ async function handleSessionCompleted(
 
   const def = getExerciseDefinition(selectedExerciseId);
   const seconds = Math.max(1, Math.round(snapshot.elapsedMs / 1000));
-  summaryTitleEl.textContent = `${def.name} · 已完成 ${snapshot.reps}/${snapshot.targetReps} 次`;
+  summaryTitleEl.textContent = `${def.name} · 已完成 ${snapshot.reps}/${snapshot.targetReps} ${def.unitLabel}`;
   summaryMetaEl.textContent = `本地用时 ${seconds} 秒 · 摄像头指示灯已熄灭。`;
 
-  if (!sessionBreakId) {
+  if (isStaticRuntime || !sessionBreakId) {
     pendingRetryBreakId = null;
     pendingRetryIsManual = false;
     pendingRetryCycleStartedAtMs = null;
     pendingRetryCycleGeneration = null;
     retrySyncBtnEl.hidden = true;
-    summaryNoteEl.textContent = "原型模式：未提供有效 breakId，本次仅在本地完成计数核验。";
-    summaryNoteEl.dataset.tone = "muted";
+    summaryNoteEl.textContent = isStaticRuntime
+      ? "网页离线核验完成，摄像头与屏幕常亮已安全释放。"
+      : "原型模式：未提供有效 breakId，本次仅在本地完成计数核验。";
+    summaryNoteEl.dataset.tone = isStaticRuntime ? "mint" : "muted";
     setViewState("completed");
     return;
   }
@@ -1723,6 +2298,9 @@ async function syncBreakCompletion(
   expectedCycleStartedAtMs: number | null = null,
   expectedCycleGeneration: number | null = null,
 ): Promise<void> {
+  if (isStaticRuntime) {
+    return;
+  }
   retrySyncBtnEl.hidden = true;
   summaryNoteEl.textContent = "正在向本地服务发送完成信号...";
   summaryNoteEl.dataset.tone = "sky";
@@ -1884,7 +2462,7 @@ async function handleRetrySyncClick(): Promise<void> {
 }
 
 async function handleSnoozeClick(): Promise<void> {
-  if (snoozeInFlight) {
+  if (isStaticRuntime || snoozeInFlight) {
     return;
   }
 
@@ -1899,6 +2477,7 @@ async function handleSnoozeClick(): Promise<void> {
       : null;
 
   snoozeInFlight = true;
+  updateSelectorDisabled(true);
   snoozeBtnEl.disabled = true;
   startBtnEl.disabled = true;
 
@@ -2011,6 +2590,7 @@ async function handleSnoozeClick(): Promise<void> {
     window.clearTimeout(timerId);
     snoozeInFlight = false;
     const busy = viewState === "preparing" || viewState === "active";
+    updateSelectorDisabled(viewState === "preparing");
     snoozeBtnEl.disabled = false;
     startBtnEl.disabled = busy;
     updateSnoozeButtonVisibility();
@@ -2069,11 +2649,14 @@ function stopMediaAndLoop(options?: { keepVoice?: boolean }): void {
     cameraHandle.stop();
     cameraHandle = null;
   }
+  releaseWakeLock();
+  resetCameraAspect();
   audioCoach.stopBgm();
   if (!options?.keepVoice) {
     audioCoach.stopVoice();
   }
   resetNeckWriteOverlayVisualState(neckOverlayVisualState);
+  resetExerciseOverlayVisualState(exerciseOverlayVisualState);
   clearPoseOverlay(canvasEl);
 }
 

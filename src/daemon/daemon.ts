@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import {
-  MacOsActivityDetector,
+  createPlatformActivityDetector,
   type ActivityDetector,
   type ActivityStatus,
 } from "./activity.js";
@@ -13,9 +13,10 @@ import {
 } from "./config.js";
 import { TokenMoveEngine } from "./engine.js";
 import { MagpieClient } from "./magpie.js";
-import { MacOsNotifier, type Notifier } from "./notifier.js";
+import { createPlatformNotifier, type Notifier } from "./notifier.js";
 import { TokenMoveStore, type PreparedStateRollback } from "./store.js";
 import type { PersistedState, TokenMoveConfig, TriggerMode } from "./types.js";
+import { PowerShellWindowsHelper } from "./windows-helper.js";
 import {
   startStudioServer,
   type BreakCompleteResult,
@@ -138,6 +139,9 @@ function mergeConfig(
   if (overrides.maxIdleMs !== undefined) {
     merged.maxIdleMs = overrides.maxIdleMs;
   }
+  if (overrides.naturalBreakResetMs !== undefined) {
+    merged.naturalBreakResetMs = overrides.naturalBreakResetMs;
+  }
   return merged;
 }
 
@@ -154,6 +158,9 @@ export async function startTokenMoveDaemon(
   const lock = await store.acquireDaemonLock();
 
   let startedServer: StartedStudioServer | null = null;
+  let sharedWindowsHelper: PowerShellWindowsHelper | undefined;
+  let activityDetector: ActivityDetector | undefined;
+  let notifier: Notifier | undefined;
   try {
     const stageConfigPatchImpl = options.stageConfigPatchFn ?? stageConfigPatch;
     const committedTxId = await readConfigSettingsTxId(homeDir);
@@ -191,12 +198,53 @@ export async function startTokenMoveDaemon(
     const magpieClient =
       options.magpieClient ??
       new MagpieClient({ baseUrl: config.magpieBaseUrl });
-    const activityDetector =
-      options.activityDetector ?? new MacOsActivityDetector();
-    const notifier = options.notifier ?? new MacOsNotifier({ homeDir });
+    const platform = process.platform;
+    if (
+      platform === "win32" &&
+      (!options.activityDetector || !options.notifier)
+    ) {
+      sharedWindowsHelper = new PowerShellWindowsHelper();
+    }
+    const ownsActivityHelper =
+      sharedWindowsHelper !== undefined &&
+      !options.activityDetector &&
+      Boolean(options.notifier);
+    const ownsNotifierHelper =
+      sharedWindowsHelper !== undefined &&
+      !options.notifier &&
+      Boolean(options.activityDetector);
+
+    activityDetector =
+      options.activityDetector ??
+      createPlatformActivityDetector({
+        platform,
+        ...(sharedWindowsHelper
+          ? {
+              windowsHelper: sharedWindowsHelper,
+              ownsWindowsHelper: ownsActivityHelper,
+            }
+          : {}),
+      });
+    notifier =
+      options.notifier ??
+      createPlatformNotifier({
+        homeDir,
+        platform,
+        ...(sharedWindowsHelper
+          ? {
+              windowsHelper: sharedWindowsHelper,
+              ownsWindowsHelper: ownsNotifierHelper,
+            }
+          : {}),
+      });
+
+    const activeDetector = activityDetector;
+    const activeNotifier = notifier;
 
     let magpieHealthy = true;
     let lastPollAtMs: number | null = null;
+    let lastPresenceMode: "native" | "manual-fallback" | undefined;
+    let lastPresenceReason: string | null = null;
     let stopping = false;
     let notifyInFlight = false;
     let activityTimer: ReturnType<typeof setTimeout> | null = null;
@@ -284,6 +332,7 @@ export async function startTokenMoveDaemon(
         await ensurePendingRollbackResolved();
         await store.saveState(nextState);
         engine.replaceState(nextState);
+        engine.syncTransientPresenceFrom(candidate);
       } catch (err) {
         if (invalidateAnchorsOnFailure) {
           engine.closeActiveWindow();
@@ -316,9 +365,21 @@ export async function startTokenMoveDaemon(
 
     async function checkActivityFailClosed(): Promise<ActivityStatus> {
       try {
-        return await activityDetector.check(config.maxIdleMs);
+        const status = await activeDetector.check(config.maxIdleMs);
+        lastPresenceMode = status.presenceMode;
+        lastPresenceReason = status.reason ?? null;
+        return status;
       } catch {
-        return { locked: true, idleMs: null, active: false, known: false };
+        lastPresenceMode = "manual-fallback";
+        lastPresenceReason = "activity-probe-error";
+        return {
+          locked: true,
+          idleMs: null,
+          active: false,
+          known: false,
+          presenceMode: "manual-fallback",
+          reason: "activity-probe-error",
+        };
       }
     }
 
@@ -347,6 +408,12 @@ export async function startTokenMoveDaemon(
         intervalRemainingMs: engine.getIntervalRemainingMs(),
         magpieHealthy,
         lastPollAtMs,
+        ...(lastPresenceMode !== undefined
+          ? {
+              presenceMode: lastPresenceMode,
+              presenceReason: lastPresenceReason,
+            }
+          : {}),
         coverageGaps: state.coverageGaps,
         stats: state.stats,
       };
@@ -354,6 +421,7 @@ export async function startTokenMoveDaemon(
 
     async function notifyDueIfStillDue(
       expectedBreakId: string | null,
+      notifyOptions?: { requireActivePresence?: boolean },
     ): Promise<boolean> {
       if (!startedServer || stopping || notifyInFlight) {
         return false;
@@ -365,6 +433,19 @@ export async function startTokenMoveDaemon(
 
       notifyInFlight = true;
       try {
+        if (notifyOptions?.requireActivePresence !== false) {
+          const freshActivity = await checkActivityFailClosed();
+          if (!freshActivity.active || stopping) {
+            return false;
+          }
+          const recheckSnap = engine.getState();
+          if (
+            recheckSnap.phase !== "DUE" ||
+            recheckSnap.activeBreakId !== expectedBreakId
+          ) {
+            return false;
+          }
+        }
         const studioUrl = expectedBreakId
           ? `${startedServer.url}/?breakId=${encodeURIComponent(expectedBreakId)}`
           : startedServer.url;
@@ -373,7 +454,7 @@ export async function startTokenMoveDaemon(
           1,
           Math.round(config.snoozeDurationMs / 60_000),
         );
-        const res = await notifier.notifyDue({
+        const res = await activeNotifier.notifyDue({
           studioUrl,
           snoozeUrl,
           breakId: expectedBreakId,
@@ -452,7 +533,12 @@ export async function startTokenMoveDaemon(
         lastSampleWallMs = null;
         lastSampleUptimeMs = null;
         const snap = engine.getState();
+        const hasNaturalBreakReset =
+          typeof config.naturalBreakResetMs === "number" &&
+          Number.isFinite(config.naturalBreakResetMs) &&
+          config.naturalBreakResetMs > 0;
         if (
+          !hasNaturalBreakReset &&
           snap.activeWindowUntilMs === null &&
           snap.activeWindowStartedAtMs === null &&
           snap.lastIntervalSampleAtMs === null
@@ -460,7 +546,10 @@ export async function startTokenMoveDaemon(
           return;
         }
         const candidate = engine.clone();
-        const observed = candidate.onActivityObserved(sampleWallMs, false);
+        const observed = candidate.onActivityObserved(sampleWallMs, false, {
+          idleMs: activity.idleMs,
+          ...(activity.known !== undefined ? { known: activity.known } : {}),
+        });
         if (observed.changed) {
           try {
             await saveCandidate(candidate, true);
@@ -469,6 +558,8 @@ export async function startTokenMoveDaemon(
             lastSampleUptimeMs = null;
             throw err;
           }
+        } else {
+          engine.syncTransientPresenceFrom(candidate);
         }
       });
     }
@@ -663,7 +754,9 @@ export async function startTokenMoveDaemon(
 
         let notified = false;
         if (outcome.shouldNotify && !stopping) {
-          notified = await notifyDueIfStillDue(outcome.activeBreakId);
+          notified = await notifyDueIfStillDue(outcome.activeBreakId, {
+            requireActivePresence: true,
+          });
         }
 
         return { ok: true, notified };
@@ -692,7 +785,9 @@ export async function startTokenMoveDaemon(
 
       let notified = false;
       if (notify && !stopping && outcome.phase === "DUE" && outcome.shouldNotify) {
-        notified = await notifyDueIfStillDue(outcome.breakId);
+        notified = await notifyDueIfStillDue(outcome.breakId, {
+          requireActivePresence: false,
+        });
       }
 
       const studioBaseUrl = startedServer ? startedServer.url : "";
@@ -977,7 +1072,11 @@ export async function startTokenMoveDaemon(
         const observed = candidate.onActivityObserved(
           sampleWallMs,
           activity.active,
-          { discontinuity },
+          {
+            discontinuity,
+            idleMs: activity.idleMs,
+            ...(activity.known !== undefined ? { known: activity.known } : {}),
+          },
         );
         if (observed.changed) {
           try {
@@ -987,6 +1086,8 @@ export async function startTokenMoveDaemon(
             lastSampleUptimeMs = null;
             throw err;
           }
+        } else {
+          engine.syncTransientPresenceFrom(candidate);
         }
         if (activity.active) {
           lastSampleWallMs = sampleWallMs;
@@ -1004,7 +1105,9 @@ export async function startTokenMoveDaemon(
       });
 
       if (outcome && outcome.shouldNotify && !stopping) {
-        await notifyDueIfStillDue(outcome.notifyBreakId);
+        await notifyDueIfStillDue(outcome.notifyBreakId, {
+          requireActivePresence: true,
+        });
       }
     }
 
@@ -1224,7 +1327,9 @@ export async function startTokenMoveDaemon(
             break;
           }
           if (pageOutcome.shouldNotify && !stopping) {
-            await notifyDueIfStillDue(pageOutcome.notifyBreakId);
+            await notifyDueIfStillDue(pageOutcome.notifyBreakId, {
+              requireActivePresence: true,
+            });
           }
           if (
             stopping ||
@@ -1507,6 +1612,11 @@ export async function startTokenMoveDaemon(
         } finally {
           await Promise.allSettled([activityQueue, pollQueue]);
           await queue;
+          await Promise.allSettled([
+            activeDetector.dispose?.(),
+            activeNotifier.dispose?.(),
+            sharedWindowsHelper?.dispose(),
+          ]);
           await lock.release();
         }
       })();
@@ -1536,6 +1646,11 @@ export async function startTokenMoveDaemon(
         serverToClose.closeIdleConnections();
       }).catch(() => {});
     }
+    await Promise.allSettled([
+      activityDetector?.dispose?.(),
+      notifier?.dispose?.(),
+      sharedWindowsHelper?.dispose(),
+    ]);
     await lock.release().catch(() => {});
     throw error;
   }

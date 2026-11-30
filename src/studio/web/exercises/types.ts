@@ -1,6 +1,14 @@
 import type { Landmark, NormalizedLandmark } from "@mediapipe/tasks-vision";
 
-export type ExerciseId = "overhead-reach" | "squat" | "shoulder-shrug" | "neck-write";
+export type ExerciseId =
+  | "overhead-reach"
+  | "squat"
+  | "shoulder-shrug"
+  | "neck-write"
+  | "chest-open"
+  | "side-bend"
+  | "neck-tilt"
+  | "punch-bag";
 
 export type GuidanceCode =
   | "no-pose"
@@ -25,7 +33,32 @@ export type GuidanceCode =
   | "shrug-down"
   | "neck-center"
   | "neck-write"
-  | "neck-done";
+  | "neck-done"
+  | "chest-start"
+  | "chest-lift-arms"
+  | "chest-open"
+  | "chest-hold"
+  | "chest-close"
+  | "side-bend-ready"
+  | "side-bend-left"
+  | "side-bend-right"
+  | "side-bend-raise-arm"
+  | "side-bend-hold"
+  | "side-bend-center"
+  | "side-bend-wrong-side"
+  | "neck-tilt-ready"
+  | "neck-tilt-left"
+  | "neck-tilt-right"
+  | "neck-tilt-hold"
+  | "neck-tilt-center"
+  | "neck-tilt-keep-shoulders"
+  | "neck-tilt-wrong-side"
+  | "punch-ready"
+  | "punch-guard-up"
+  | "punch-left"
+  | "punch-right"
+  | "punch-retract"
+  | "punch-wrong-hand";
 
 export interface PoseFrame {
   landmarks: readonly NormalizedLandmark[] | null;

@@ -143,6 +143,7 @@ test("daemon integration: full closed loop from cursor=now anchor through DUE, s
     config: {
       daemonPort: 0,
       magpieBaseUrl: magpieUrl,
+      triggerMode: "token",
       thresholdTokens: 30_000,
     },
     now: () => currentNowMs,
@@ -318,6 +319,7 @@ test("daemon integration: full closed loop from cursor=now anchor through DUE, s
       config: {
         daemonPort: 0,
         magpieBaseUrl: magpieUrl,
+        triggerMode: "token",
         thresholdTokens: 30_000,
       },
       now: () => currentNowMs,
@@ -471,6 +473,7 @@ test("daemon integration: Magpie 410 cursor-expired preserves DUE state, re-anch
     config: {
       daemonPort: 0,
       magpieBaseUrl: magpieUrl,
+      triggerMode: "token",
     },
     now: () => currentNowMs,
     magpieClient: new MagpieClient({ baseUrl: magpieUrl }),
@@ -719,6 +722,7 @@ test("daemon integration: transactional saveState ENOSPC rollback on completeBre
     config: {
       daemonPort: 0,
       magpieBaseUrl: `http://127.0.0.1:${magpieAddr.port}`,
+      triggerMode: "token",
     },
     now: () => nowMs,
     activityDetector: {
@@ -863,6 +867,7 @@ test("daemon integration: slow Magpie poll does not stall status/snooze, stop wa
     config: {
       daemonPort: 0,
       magpieBaseUrl: `http://127.0.0.1:${magpieAddr.port}`,
+      triggerMode: "token",
       snoozeDurationMs: customSnoozeMs,
     },
     now: () => nowMs,
@@ -1052,6 +1057,7 @@ test("daemon integration: page 1 DUE reminder is dispatched even if page 2 fails
     config: {
       daemonPort: 0,
       magpieBaseUrl: `http://127.0.0.1:${magpieAddr.port}`,
+      triggerMode: "token",
       thresholdTokens: 30_000,
     },
     now: () => currentNowMs,
@@ -1149,6 +1155,7 @@ test("daemon integration: failing notifier does not consume throttle, cancel-bef
     config: {
       daemonPort: 0,
       magpieBaseUrl: `http://127.0.0.1:${magpieAddr.port}`,
+      triggerMode: "token",
       thresholdTokens: 10_000,
       activeWindowMs: 15 * MIN,
       remindThrottleMs: 20 * MIN,
@@ -1380,52 +1387,54 @@ test("CLI subprocess: hook signal reads config asynchronously, resists FIFO conf
     assert.ok(hungElapsed < 1_500, `hung daemon hook signal took ${hungElapsed}ms`);
 
     // 2. Non-regular FIFO at config.json never blocks open() -> exits 0 silently.
-    const fifoPath = path.join(homeDir, "config.json");
-    await fs.unlink(fifoPath);
-    await new Promise<void>((resolve, reject) => {
-      execFile("mkfifo", [fifoPath], (error) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve();
-      });
-    });
-
-    const fifoStart = Date.now();
-    const fifoRes = await new Promise<{
-      exitCode: number | null;
-      stdout: string;
-      stderr: string;
-    }>((resolve, reject) => {
-      execFile(
-        process.execPath,
-        [cliPath, "hook", "signal", "--source", "claude"],
-        {
-          env: {
-            ...process.env,
-            TOKENMOVE_HOME: homeDir,
-          },
-          timeout: 2_500,
-          encoding: "utf8",
-        },
-        (error, stdout, stderr) => {
-          if (error && typeof (error as { code?: unknown }).code !== "number") {
+    if (process.platform !== "win32") {
+      const fifoPath = path.join(homeDir, "config.json");
+      await fs.unlink(fifoPath);
+      await new Promise<void>((resolve, reject) => {
+        execFile("mkfifo", [fifoPath], (error) => {
+          if (error) {
             reject(error);
             return;
           }
-          const exitCode = error
-            ? Number((error as { code?: unknown }).code ?? 1)
-            : 0;
-          resolve({ exitCode, stdout, stderr });
-        },
-      );
-    });
-    const fifoElapsed = Date.now() - fifoStart;
-    assert.equal(fifoRes.exitCode, 0);
-    assert.equal(fifoRes.stdout, "");
-    assert.equal(fifoRes.stderr, "");
-    assert.ok(fifoElapsed < 1_500, `fifo config hook signal took ${fifoElapsed}ms`);
+          resolve();
+        });
+      });
+
+      const fifoStart = Date.now();
+      const fifoRes = await new Promise<{
+        exitCode: number | null;
+        stdout: string;
+        stderr: string;
+      }>((resolve, reject) => {
+        execFile(
+          process.execPath,
+          [cliPath, "hook", "signal", "--source", "claude"],
+          {
+            env: {
+              ...process.env,
+              TOKENMOVE_HOME: homeDir,
+            },
+            timeout: 2_500,
+            encoding: "utf8",
+          },
+          (error, stdout, stderr) => {
+            if (error && typeof (error as { code?: unknown }).code !== "number") {
+              reject(error);
+              return;
+            }
+            const exitCode = error
+              ? Number((error as { code?: unknown }).code ?? 1)
+              : 0;
+            resolve({ exitCode, stdout, stderr });
+          },
+        );
+      });
+      const fifoElapsed = Date.now() - fifoStart;
+      assert.equal(fifoRes.exitCode, 0);
+      assert.equal(fifoRes.stdout, "");
+      assert.equal(fifoRes.stderr, "");
+      assert.ok(fifoElapsed < 1_500, `fifo config hook signal took ${fifoElapsed}ms`);
+    }
   } finally {
     hungServer.closeAllConnections();
     await new Promise<void>((r) => hungServer.close(() => r()));
@@ -1589,6 +1598,7 @@ test("daemon integration: screen lock during cursor-expired re-anchoring and ENO
     config: {
       daemonPort: 0,
       magpieBaseUrl: `http://127.0.0.1:${magpieAddr.port}`,
+      triggerMode: "token",
       thresholdTokens: 10_000,
       activeWindowMs: 15 * MIN,
     },
@@ -1776,6 +1786,7 @@ test("daemon integration: status includes snoozeMinutes and accepted delivery du
     config: {
       daemonPort: 0,
       magpieBaseUrl: `http://127.0.0.1:${magpieAddr.port}`,
+      triggerMode: "token",
       thresholdTokens: 10_000,
       snoozeDurationMs: 17 * MIN,
       remindThrottleMs: 20 * MIN,
@@ -1957,6 +1968,7 @@ test("daemon integration: Wave 6 initial poll ENOSPC, startup window close, snoo
     config: {
       daemonPort: 0,
       magpieBaseUrl: `http://127.0.0.1:${magpieAddr.port}`,
+      triggerMode: "token",
       thresholdTokens: 10_000,
       activeWindowMs: 15 * MIN,
       remindThrottleMs: 20 * MIN,
@@ -2085,6 +2097,7 @@ test("daemon integration: Wave 6 initial poll ENOSPC, startup window close, snoo
       config: {
         daemonPort: 0,
         magpieBaseUrl: `http://127.0.0.1:${magpieAddr.port}`,
+        triggerMode: "token",
         thresholdTokens: 10_000,
         activeWindowMs: 15 * MIN,
         remindThrottleMs: 20 * MIN,
@@ -2271,6 +2284,7 @@ test("daemon integration: interval mode with unreachable Magpie ticks active tim
       triggerMode: "interval",
       intervalMs: 2 * MIN,
       pollIntervalMs: 5_000,
+      naturalBreakResetMs: null,
     },
     now: () => currentNowMs,
     generateBreakId: () => `brk-int-only-${++breakSeq}`,
@@ -4333,7 +4347,7 @@ test("daemon integration Wave 3 regressions: first-hook clock baseline, txId rol
       assert.equal(restarted.stats?.completedCount, 1);
 
       // Item 6: Unreadable config.json (EACCES) during in-memory-matching POST /api/settings returns 500 instead of overwriting with defaults.
-      if (process.getuid?.() !== 0) {
+      if (process.platform !== "win32" && process.getuid?.() !== 0) {
         const cfgPath = path.join(homeDir, "config.json");
         await fs.chmod(cfgPath, 0o000);
         try {
@@ -4476,7 +4490,7 @@ test("daemon integration Wave 3 regressions: first-hook clock baseline, txId rol
 
       // (c) Wave 6 MEDIUM: Unreadable post-rename commit outcome (rename succeeds, sync fails, AND immediate config read fails with EACCES):
       // Deferred recovery on the next manual-complete reconciles pendingCommit BEFORE cloning engine so config.json and state.json stay aligned!
-      if (process.getuid?.() !== 0) {
+      if (process.platform !== "win32" && process.getuid?.() !== 0) {
         const cfgPath = path.join(homeDir, "config.json");
         await daemon.stop();
         let makeUnreadableAfterRename = false;

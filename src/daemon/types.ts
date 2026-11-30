@@ -84,4 +84,5 @@ export interface TokenMoveConfig {
   snoozeDurationMs: number;
   pollIntervalMs: number;
   maxIdleMs: number;
+  naturalBreakResetMs?: number | null;
 }

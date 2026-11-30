@@ -19,8 +19,8 @@ const DEFAULT_INACTIVITY_MS = 120_000;
 const DEFAULT_MAX_DURATION_MS = 300_000;
 
 export class ExerciseSession {
-  private readonly tracker: ExerciseTracker;
-  private readonly targetReps: number;
+  private tracker: ExerciseTracker;
+  private targetReps: number;
   private readonly inactivityMs: number;
   private readonly maxDurationMs: number;
   private readonly startedAtMs: number;
@@ -132,6 +132,37 @@ export class ExerciseSession {
       repCompleted: false,
       status: "aborted",
       elapsedMs,
+    };
+    return this.snapshot;
+  }
+
+  switchExercise(
+    tracker: ExerciseTracker,
+    options: { targetReps: number; nowMs: number },
+  ): SessionSnapshot {
+    if (this.status !== "active") {
+      return {
+        ...this.snapshot,
+        repCompleted: false,
+      };
+    }
+
+    const safeNowMs = Math.max(this.startedAtMs, options.nowMs);
+    this.tracker = tracker;
+    this.targetReps = options.targetReps;
+    this.lastProgressAtMs = safeNowMs;
+
+    this.snapshot = {
+      reps: 0,
+      repCompleted: false,
+      phase: "ready",
+      guidance: null,
+      progress: 0,
+      gateOk: false,
+      metrics: {},
+      status: "active",
+      targetReps: this.targetReps,
+      elapsedMs: safeNowMs - this.startedAtMs,
     };
     return this.snapshot;
   }

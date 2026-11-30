@@ -12,19 +12,24 @@ import type { ExerciseTracker, GuidanceCode, PoseFrame, TrackerOutput } from "./
 type ShrugPhase = "calibrating" | "ready" | "up" | "down";
 
 const CALIBRATION_HOLD_MS = 400;
+const CALIBRATION_NECK_DRIFT = 0.035;
+const CALIBRATION_SCALE_DRIFT = 0.15;
 const UP_SHRINK = 0.07;
 const DOWN_SHRINK = 0.03;
 const UP_HOLD_MS = 120;
 const DOWN_DWELL_MS = 80;
 const MIN_SHOULDER_SCALE = 0.04;
 const HEAD_PITCH_LIMIT = 0.08;
+const REST_RELAX_EMA_ALPHA = 0.08;
+const REST_IDLE_EMA_ALPHA = 0.03;
 
 /**
- * Counts shoulder shrugs by watching how much the shoulder line rises toward
- * the head anchor (eyes first, ears fallback). Whole-body movement cancels
- * out because the gap is relative to the head. Hysteresis plus a minimum
- * top hold prevent jitter from counting, and raised arms or a pitched-down
- * head freeze the rep instead of counting it.
+ * Counts shoulder shrugs by watching how much the scale-normalized neck gap
+ * ((shoulderMid.y - headRef.y) / shoulderScale) shrinks as shoulders rise
+ * toward the ears. Normalizing by shoulderScale cancels both whole-body
+ * translation and leaning closer/farther from the camera. Calibration checks
+ * stability and averages the rest window; resting baseline adapts gently
+ * without a one-way ratchet so single-frame spikes never trap the user in "up".
  */
 export class ShoulderShrugTracker implements ExerciseTracker {
   readonly id = "shoulder-shrug" as const;
@@ -33,8 +38,13 @@ export class ShoulderShrugTracker implements ExerciseTracker {
   private reps = 0;
   private calibrated = false;
   private calibratingSinceMs: number | null = null;
-  private restNeckGap = 0;
-  private restNoseOffset = 0;
+  private calibrationAnchorNeckRatio = 0;
+  private calibrationAnchorScale = 0;
+  private calibSampleCount = 0;
+  private calibNeckRatioSum = 0;
+  private calibNoseOffsetRatioSum = 0;
+  private restNeckRatio = 0;
+  private restNoseOffsetRatio = 0;
   private upSinceMs: number | null = null;
   private downSinceMs: number | null = null;
   private qualified = false;
@@ -45,9 +55,9 @@ export class ShoulderShrugTracker implements ExerciseTracker {
     this.phase = "calibrating";
     this.reps = 0;
     this.calibrated = false;
-    this.calibratingSinceMs = null;
-    this.restNeckGap = 0;
-    this.restNoseOffset = 0;
+    this.clearCalibrationWindow();
+    this.restNeckRatio = 0;
+    this.restNoseOffsetRatio = 0;
     this.upSinceMs = null;
     this.downSinceMs = null;
     this.qualified = false;
@@ -121,6 +131,8 @@ export class ShoulderShrugTracker implements ExerciseTracker {
       this.onGateFailure();
       return this.makeOutput("framing", "relax-arms", 0, false, {
         shoulderScale,
+        shoulderMidY: shoulderMid.y,
+        headRefY: headRef.y,
       });
     }
 
@@ -132,54 +144,100 @@ export class ShoulderShrugTracker implements ExerciseTracker {
       });
     }
     const noseOffset = nose.y - headRef.y;
+    const noseOffsetRatio = noseOffset / shoulderScale;
 
     if (
       this.calibrated &&
       this.calibratedHeadSource === headRef.source &&
-      (noseOffset - this.restNoseOffset) / shoulderScale > HEAD_PITCH_LIMIT
+      noseOffsetRatio - this.restNoseOffsetRatio > HEAD_PITCH_LIMIT
     ) {
       this.onGateFailure();
       return this.makeOutput("framing", "keep-head", 0, false, {
         shoulderScale,
+        shoulderMidY: shoulderMid.y,
+        headRefY: headRef.y,
       });
     }
 
     const neckGap = shoulderMid.y - headRef.y;
+    const neckRatio = neckGap / shoulderScale;
 
     if (this.calibrated && headRef.source !== this.calibratedHeadSource) {
       this.calibrated = false;
       this.calibratedHeadSource = headRef.source;
-      this.calibratingSinceMs = t;
       this.upSinceMs = null;
       this.downSinceMs = null;
       this.qualified = false;
       this.phase = "calibrating";
+      this.startCalibrationWindow(t, neckRatio, noseOffsetRatio, shoulderScale);
       return this.makeOutput("calibrating", "shrug-ready", 0, false, {
         neckGap,
+        neckRatio,
         shoulderScale,
+        shoulderMidY: shoulderMid.y,
+        headRefY: headRef.y,
+        calibrationProgress: 0,
       });
     }
 
     if (!this.calibrated) {
-      if (this.calibratingSinceMs === null || this.calibratedHeadSource !== headRef.source) {
-        this.calibratingSinceMs = t;
+      let calibrationProgress = 0;
+      if (
+        this.calibratingSinceMs === null ||
+        this.calibratedHeadSource !== headRef.source ||
+        this.calibrationAnchorScale < MIN_SHOULDER_SCALE
+      ) {
         this.calibratedHeadSource = headRef.source;
-      }
-      if (t - this.calibratingSinceMs >= CALIBRATION_HOLD_MS) {
-        this.calibrated = true;
-        this.calibratingSinceMs = null;
-        this.restNeckGap = neckGap;
-        this.restNoseOffset = noseOffset;
-        this.phase = "ready";
+        this.startCalibrationWindow(t, neckRatio, noseOffsetRatio, shoulderScale);
       } else {
+        const neckDrift = Math.abs(neckRatio - this.calibrationAnchorNeckRatio);
+        const scaleDrift =
+          Math.abs(shoulderScale - this.calibrationAnchorScale) /
+          this.calibrationAnchorScale;
+
+        if (
+          neckDrift > CALIBRATION_NECK_DRIFT ||
+          scaleDrift > CALIBRATION_SCALE_DRIFT
+        ) {
+          this.startCalibrationWindow(t, neckRatio, noseOffsetRatio, shoulderScale);
+        } else {
+          this.calibSampleCount += 1;
+          this.calibNeckRatioSum += neckRatio;
+          this.calibNoseOffsetRatioSum += noseOffsetRatio;
+          calibrationProgress = clamp(
+            (t - this.calibratingSinceMs) / CALIBRATION_HOLD_MS,
+            0,
+            1,
+          );
+          if (t - this.calibratingSinceMs >= CALIBRATION_HOLD_MS) {
+            this.calibrated = true;
+            this.restNeckRatio =
+              this.calibSampleCount > 0
+                ? this.calibNeckRatioSum / this.calibSampleCount
+                : neckRatio;
+            this.restNoseOffsetRatio =
+              this.calibSampleCount > 0
+                ? this.calibNoseOffsetRatioSum / this.calibSampleCount
+                : noseOffsetRatio;
+            this.clearCalibrationWindow();
+            this.phase = "ready";
+          }
+        }
+      }
+
+      if (!this.calibrated) {
         return this.makeOutput("calibrating", "shrug-ready", 0, false, {
           neckGap,
+          neckRatio,
           shoulderScale,
+          shoulderMidY: shoulderMid.y,
+          headRefY: headRef.y,
+          calibrationProgress,
         });
       }
     }
 
-    const shrink = (this.restNeckGap - neckGap) / shoulderScale;
+    const shrink = this.restNeckRatio - neckRatio;
     let repCompleted = false;
 
     switch (this.phase) {
@@ -188,9 +246,20 @@ export class ShoulderShrugTracker implements ExerciseTracker {
           this.phase = "up";
           this.upSinceMs = t;
           this.qualified = false;
-        } else {
-          this.restNeckGap = Math.max(this.restNeckGap, neckGap);
-          this.restNoseOffset = this.restNoseOffset * 0.98 + noseOffset * 0.02;
+        } else if (neckRatio > this.restNeckRatio) {
+          // Smoothly relax baseline if user drops shoulders lower after calibration,
+          // without latching single-frame upward spikes via a one-way Math.max ratchet.
+          this.restNeckRatio =
+            this.restNeckRatio * (1 - REST_RELAX_EMA_ALPHA) +
+            neckRatio * REST_RELAX_EMA_ALPHA;
+          this.restNoseOffsetRatio =
+            this.restNoseOffsetRatio * 0.98 + noseOffsetRatio * 0.02;
+        } else if (shrink <= DOWN_SHRINK * 0.7) {
+          this.restNeckRatio =
+            this.restNeckRatio * (1 - REST_IDLE_EMA_ALPHA) +
+            neckRatio * REST_IDLE_EMA_ALPHA;
+          this.restNoseOffsetRatio =
+            this.restNoseOffsetRatio * 0.98 + noseOffsetRatio * 0.02;
         }
         break;
       }
@@ -245,6 +314,17 @@ export class ShoulderShrugTracker implements ExerciseTracker {
       this.phase === "up" || this.phase === "ready"
         ? clamp(shrink / UP_SHRINK, 0, 1)
         : 0;
+    const holdProgress =
+      this.phase === "up"
+        ? this.qualified
+          ? 1
+          : this.upSinceMs !== null
+            ? clamp((t - this.upSinceMs) / UP_HOLD_MS, 0, 1)
+            : 0
+        : 0;
+    const baselineLineY = headRef.y + this.restNeckRatio * shoulderScale;
+    const restLineY = headRef.y + (this.restNeckRatio - DOWN_SHRINK) * shoulderScale;
+    const targetLineY = headRef.y + (this.restNeckRatio - UP_SHRINK) * shoulderScale;
 
     return this.makeOutput(
       this.phase,
@@ -253,13 +333,46 @@ export class ShoulderShrugTracker implements ExerciseTracker {
       true,
       {
         shrink,
+        shrinkRatio: clamp(shrink / UP_SHRINK, 0, 1.35),
         neckGap,
-        restNeckGap: this.restNeckGap,
+        neckRatio,
+        restNeckGap: this.restNeckRatio * shoulderScale,
+        restNeckRatio: this.restNeckRatio,
         shoulderScale,
+        shoulderMidY: shoulderMid.y,
+        headRefY: headRef.y,
+        baselineLineY,
+        restLineY,
+        targetLineY,
+        holdProgress,
+        calibrationProgress: 1,
         qualified: this.qualified ? 1 : 0,
       },
       repCompleted,
     );
+  }
+
+  private clearCalibrationWindow(): void {
+    this.calibratingSinceMs = null;
+    this.calibrationAnchorNeckRatio = 0;
+    this.calibrationAnchorScale = 0;
+    this.calibSampleCount = 0;
+    this.calibNeckRatioSum = 0;
+    this.calibNoseOffsetRatioSum = 0;
+  }
+
+  private startCalibrationWindow(
+    t: number,
+    neckRatio: number,
+    noseOffsetRatio: number,
+    shoulderScale: number,
+  ): void {
+    this.calibratingSinceMs = t;
+    this.calibrationAnchorNeckRatio = neckRatio;
+    this.calibrationAnchorScale = shoulderScale;
+    this.calibSampleCount = 1;
+    this.calibNeckRatioSum = neckRatio;
+    this.calibNoseOffsetRatioSum = noseOffsetRatio;
   }
 
   private onGateFailure(): void {
@@ -267,7 +380,7 @@ export class ShoulderShrugTracker implements ExerciseTracker {
     this.downSinceMs = null;
     this.qualified = false;
     if (!this.calibrated) {
-      this.calibratingSinceMs = null;
+      this.clearCalibrationWindow();
       this.phase = "calibrating";
     } else if (this.phase === "up" || this.phase === "down") {
       this.phase = "ready";

@@ -7,6 +7,10 @@ import {
   TOKENMOVE_NOTIFIER_SWIFT_SOURCE,
   buildMacOsNotifierInfoPlist,
 } from "./macos-notifier-source.js";
+import {
+  PowerShellWindowsHelper,
+  type WindowsDesktopHelper,
+} from "./windows-helper.js";
 
 const DEFAULT_DUE_TITLE = "TokenMove 能量已满 · 动 30 秒重置";
 
@@ -25,11 +29,18 @@ export interface DueNotificationPayload {
 
 export interface NotifyDueResult {
   delivered: boolean;
-  channel: "native" | "osascript" | "none";
+  channel:
+    | "native"
+    | "osascript"
+    | "windows-balloon"
+    | "dbus"
+    | "notify-send"
+    | "none";
 }
 
 export interface Notifier {
   notifyDue(payload: DueNotificationPayload): Promise<NotifyDueResult>;
+  dispose?(): Promise<void> | void;
 }
 
 export type ExecFileFn = (
@@ -373,4 +384,170 @@ export class MacOsNotifier implements Notifier {
       return { delivered: false, channel: "none" };
     }
   }
+}
+
+export interface WindowsNotifierOptions {
+  platform?: NodeJS.Platform;
+  helper?: WindowsDesktopHelper;
+  ownsHelper?: boolean;
+  timeoutMs?: number;
+}
+
+export class WindowsNotifier implements Notifier {
+  private readonly platform: NodeJS.Platform;
+  private readonly helper: WindowsDesktopHelper | null;
+  private readonly ownsHelper: boolean;
+  private readonly timeoutMs: number;
+
+  constructor(options: WindowsNotifierOptions = {}) {
+    const hasInjectedHelper = options.helper !== undefined;
+    this.platform =
+      options.platform ?? (hasInjectedHelper ? "win32" : process.platform);
+    if (this.platform === "win32") {
+      this.helper = options.helper ?? new PowerShellWindowsHelper();
+      this.ownsHelper = options.ownsHelper ?? !hasInjectedHelper;
+    } else {
+      this.helper = null;
+      this.ownsHelper = false;
+    }
+    this.timeoutMs = options.timeoutMs ?? 4_000;
+  }
+
+  async notifyDue(payload: DueNotificationPayload): Promise<NotifyDueResult> {
+    if (this.platform !== "win32" || this.helper === null) {
+      return { delivered: false, channel: "none" };
+    }
+    const title = payload.title ?? DEFAULT_DUE_TITLE;
+    const body = payload.body ?? buildOsascriptFallbackBody(payload.studioUrl);
+    try {
+      const res = await this.helper.notify({
+        title,
+        body,
+        studioUrl: payload.studioUrl,
+        timeoutMs: this.timeoutMs,
+      });
+      if (res.delivered) {
+        return { delivered: true, channel: "windows-balloon" };
+      }
+      return { delivered: false, channel: "none" };
+    } catch {
+      return { delivered: false, channel: "none" };
+    }
+  }
+
+  async dispose(): Promise<void> {
+    if (this.ownsHelper && this.helper !== null) {
+      await this.helper.dispose();
+    }
+  }
+}
+
+export interface LinuxNotifierOptions {
+  platform?: NodeJS.Platform;
+  execFileFn?: ExecFileFn;
+  timeoutMs?: number;
+}
+
+export class LinuxNotifier implements Notifier {
+  private readonly platform: NodeJS.Platform;
+  private readonly execFileFn: ExecFileFn;
+  private readonly timeoutMs: number;
+
+  constructor(options: LinuxNotifierOptions = {}) {
+    const hasCustomExec = options.execFileFn !== undefined;
+    this.platform =
+      options.platform ?? (hasCustomExec ? "linux" : process.platform);
+    this.execFileFn = options.execFileFn ?? defaultExecFile;
+    this.timeoutMs = options.timeoutMs ?? 3_000;
+  }
+
+  async notifyDue(payload: DueNotificationPayload): Promise<NotifyDueResult> {
+    if (this.platform !== "linux") {
+      return { delivered: false, channel: "none" };
+    }
+    const title = payload.title ?? DEFAULT_DUE_TITLE;
+    const body = payload.body ?? buildOsascriptFallbackBody(payload.studioUrl);
+
+    try {
+      await this.execFileFn(
+        "gdbus",
+        [
+          "call",
+          "--session",
+          "--dest",
+          "org.freedesktop.Notifications",
+          "--object-path",
+          "/org/freedesktop/Notifications",
+          "--method",
+          "org.freedesktop.Notifications.Notify",
+          "TokenMove",
+          "0",
+          "",
+          title,
+          body,
+          "[]",
+          "{}",
+          "5000",
+        ],
+        this.timeoutMs,
+      );
+      return { delivered: true, channel: "dbus" };
+    } catch {
+      // Fall back to notify-send when D-Bus call fails or gdbus is absent.
+    }
+
+    try {
+      await this.execFileFn(
+        "notify-send",
+        ["-a", "TokenMove", "-u", "normal", title, body],
+        this.timeoutMs,
+      );
+      return { delivered: true, channel: "notify-send" };
+    } catch {
+      return { delivered: false, channel: "none" };
+    }
+  }
+}
+
+export class NoopNotifier implements Notifier {
+  async notifyDue(_payload: DueNotificationPayload): Promise<NotifyDueResult> {
+    return { delivered: false, channel: "none" };
+  }
+}
+
+export interface PlatformNotifierOptions {
+  homeDir?: string;
+  platform?: NodeJS.Platform;
+  windowsHelper?: WindowsDesktopHelper;
+  ownsWindowsHelper?: boolean;
+  execFileFn?: ExecFileFn;
+}
+
+export function createPlatformNotifier(
+  options: PlatformNotifierOptions = {},
+): Notifier {
+  const platform = options.platform ?? process.platform;
+  if (platform === "darwin") {
+    return new MacOsNotifier({
+      platform,
+      ...(options.homeDir !== undefined ? { homeDir: options.homeDir } : {}),
+      ...(options.execFileFn ? { execFileFn: options.execFileFn } : {}),
+    });
+  }
+  if (platform === "win32") {
+    return new WindowsNotifier({
+      platform,
+      ...(options.windowsHelper ? { helper: options.windowsHelper } : {}),
+      ...(options.ownsWindowsHelper !== undefined
+        ? { ownsHelper: options.ownsWindowsHelper }
+        : {}),
+    });
+  }
+  if (platform === "linux") {
+    return new LinuxNotifier({
+      platform,
+      ...(options.execFileFn ? { execFileFn: options.execFileFn } : {}),
+    });
+  }
+  return new NoopNotifier();
 }

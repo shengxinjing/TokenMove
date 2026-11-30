@@ -37,6 +37,8 @@ export interface StudioStatusPayload {
   intervalRemainingMs?: number | null;
   magpieHealthy?: boolean;
   lastPollAtMs?: number | null;
+  presenceMode?: "native" | "manual-fallback";
+  presenceReason?: string | null;
   coverageGaps?: ReadonlyArray<{ atMs: number; reason: string }>;
   stats?: { completedCount: number; snoozedCount: number; notifiedCount: number };
 }
@@ -568,6 +570,16 @@ async function handleRequest(
     return;
   }
 
+  if (pathname === "/manifest.webmanifest") {
+    await serveFile(res, path.join(paths.publicDir, "manifest.webmanifest"), {
+      contentType: "application/manifest+json; charset=utf-8",
+      cacheControl: "public, max-age=3600",
+      headOnly,
+      requiredAsset: true,
+    });
+    return;
+  }
+
   if (pathname === "/logo.svg") {
     await serveFile(res, path.join(paths.assetsDir, "logo-mono.svg"), {
       contentType: "image/svg+xml; charset=utf-8",
@@ -575,6 +587,20 @@ async function handleRequest(
       headOnly,
       requiredAsset: true,
     });
+    return;
+  }
+
+  if (pathname === "/images/author-douyin-qr.png") {
+    await serveFile(
+      res,
+      path.join(paths.publicDir, "images/author-douyin-qr.png"),
+      {
+        contentType: "image/png",
+        cacheControl: "public, max-age=3600",
+        headOnly,
+        requiredAsset: true,
+      },
+    );
     return;
   }
 

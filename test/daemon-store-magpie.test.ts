@@ -64,8 +64,11 @@ test("config resolves TOKENMOVE_HOME and validates/clamps config.json safely", a
       path.join(os.homedir(), ".tokenmove"),
     );
 
-    // Missing config.json -> defaults.
+    // Missing config.json -> defaults (Option 1: 30m active interval + 15m natural break reset).
     assert.deepEqual(loadConfig(customHome), DEFAULT_CONFIG);
+    assert.equal(DEFAULT_CONFIG.triggerMode, "interval");
+    assert.equal(DEFAULT_CONFIG.intervalMs, 30 * 60_000);
+    assert.equal(DEFAULT_CONFIG.naturalBreakResetMs, 15 * 60_000);
 
     // Invalid URL, negative values, and out-of-range values handled safely.
     await fs.writeFile(
@@ -88,7 +91,22 @@ test("config resolves TOKENMOVE_HOME and validates/clamps config.json safely", a
     assert.equal(loaded.originPolicy, "all");
     assert.equal(loaded.pollIntervalMs, 500);
     assert.equal(loaded.snoozeDurationMs, DEFAULT_CONFIG.snoozeDurationMs);
+    assert.equal(loaded.naturalBreakResetMs, DEFAULT_CONFIG.naturalBreakResetMs);
     assert.equal(await loadDaemonPortAsync(customHome), 65_535);
+
+    // Explicit null or 0 disables naturalBreakResetMs; omitting keeps default 15m.
+    await fs.writeFile(
+      path.join(customHome, "config.json"),
+      JSON.stringify({ naturalBreakResetMs: null }),
+      "utf8",
+    );
+    assert.equal(loadConfig(customHome).naturalBreakResetMs, null);
+    await fs.writeFile(
+      path.join(customHome, "config.json"),
+      JSON.stringify({ naturalBreakResetMs: 0 }),
+      "utf8",
+    );
+    assert.equal(loadConfig(customHome).naturalBreakResetMs, null);
 
     // Valid http URL strips trailing slash.
     await fs.writeFile(
@@ -116,14 +134,18 @@ test("TokenMoveStore saves atomically, normalizes legacy v1 JSON, acquires singl
     assert.equal(fresh.updatedAtMs, 1_234);
 
     const dirStat = await fs.stat(homeDir);
-    assert.equal(dirStat.mode & 0o777, 0o700);
+    if (process.platform !== "win32") {
+      assert.equal(dirStat.mode & 0o777, 0o700);
+    }
 
     fresh.cycleTokens = 12_500;
     fresh.cursor = "cur-save";
     await store.saveState(fresh);
 
     const stateStat = await fs.stat(store.statePath);
-    assert.equal(stateStat.mode & 0o777, 0o600);
+    if (process.platform !== "win32") {
+      assert.equal(stateStat.mode & 0o777, 0o600);
+    }
 
     const reloaded = await store.loadState(9_999, "gateway-only");
     assert.equal(reloaded.cycleTokens, 12_500);
@@ -171,7 +193,9 @@ test("TokenMoveStore saves atomically, normalizes legacy v1 JSON, acquires singl
     const token1 = await store.ensureAuthToken();
     assert.match(token1, /^[0-9a-f]{64}$/);
     const tokenStat = await fs.stat(store.authTokenPath);
-    assert.equal(tokenStat.mode & 0o777, 0o600);
+    if (process.platform !== "win32") {
+      assert.equal(tokenStat.mode & 0o777, 0o600);
+    }
     assert.equal(await store.ensureAuthToken(), token1);
     assert.equal(await store.readAuthToken(), token1);
 
@@ -842,73 +866,102 @@ test("hooks sendTaskStartSignal is silent, shell command fails open on missing b
       path.join(homeDir, "missing-cli.js"),
       "claude",
     );
-    assert.ok(missingBinCmd.endsWith(`# ${TOKENMOVE_HOOK_MARKER}`));
-    const shellRes = await new Promise<{
-      exitCode: number | null;
-      stdout: string;
-      stderr: string;
-    }>((resolve, reject) => {
-      execFile(
-        "/bin/sh",
-        ["-c", missingBinCmd],
-        { encoding: "utf8", timeout: 2_000 },
-        (error, stdout, stderr) => {
-          if (error && typeof (error as { code?: unknown }).code !== "number") {
-            reject(error);
-            return;
-          }
-          resolve({
-            exitCode: error ? Number((error as { code?: unknown }).code ?? 1) : 0,
-            stdout,
-            stderr,
-          });
-        },
-      );
-    });
-    assert.equal(shellRes.exitCode, 0);
-    assert.equal(shellRes.stdout, "");
-    assert.equal(shellRes.stderr, "");
+    if (process.platform === "win32") {
+      assert.ok(missingBinCmd.endsWith(`rem ${TOKENMOVE_HOOK_MARKER}`));
+      const winShellRes = await new Promise<{
+        exitCode: number | null;
+        stdout: string;
+        stderr: string;
+      }>((resolve, reject) => {
+        execFile(
+          "cmd.exe",
+          ["/d", "/c", missingBinCmd],
+          { encoding: "utf8", timeout: 2_000, windowsHide: true },
+          (error, stdout, stderr) => {
+            if (error && typeof (error as { code?: unknown }).code !== "number") {
+              reject(error);
+              return;
+            }
+            resolve({
+              exitCode: error ? Number((error as { code?: unknown }).code ?? 1) : 0,
+              stdout,
+              stderr,
+            });
+          },
+        );
+      });
+      assert.equal(winShellRes.exitCode, 0);
+      assert.equal(winShellRes.stdout, "");
+      assert.equal(winShellRes.stderr, "");
+    } else {
+      assert.ok(missingBinCmd.endsWith(`# ${TOKENMOVE_HOOK_MARKER}`));
+      const shellRes = await new Promise<{
+        exitCode: number | null;
+        stdout: string;
+        stderr: string;
+      }>((resolve, reject) => {
+        execFile(
+          "/bin/sh",
+          ["-c", missingBinCmd],
+          { encoding: "utf8", timeout: 2_000 },
+          (error, stdout, stderr) => {
+            if (error && typeof (error as { code?: unknown }).code !== "number") {
+              reject(error);
+              return;
+            }
+            resolve({
+              exitCode: error ? Number((error as { code?: unknown }).code ?? 1) : 0,
+              stdout,
+              stderr,
+            });
+          },
+        );
+      });
+      assert.equal(shellRes.exitCode, 0);
+      assert.equal(shellRes.stdout, "");
+      assert.equal(shellRes.stderr, "");
 
-    // Hanging/spinning script wrapped with generated shell command is killed by SIGALRM within ~1.5s, exiting 0 silently.
-    const hangingScriptPath = path.join(homeDir, "hang.js");
-    await fs.writeFile(
-      hangingScriptPath,
-      "setInterval(() => {}, 1000);\n",
-      "utf8",
-    );
-    const hangingCmd = buildHookCommand(
-      process.execPath,
-      hangingScriptPath,
-      "claude",
-    );
-    const hangStart = Date.now();
-    const hangRes = await new Promise<{
-      exitCode: number | null;
-      stdout: string;
-      stderr: string;
-    }>((resolve, reject) => {
-      execFile(
-        "/bin/sh",
-        ["-c", hangingCmd],
-        { encoding: "utf8", timeout: 3_000 },
-        (error, stdout, stderr) => {
-          if (error && typeof (error as { code?: unknown }).code !== "number") {
-            reject(error);
-            return;
-          }
-          resolve({
-            exitCode: error ? Number((error as { code?: unknown }).code ?? 1) : 0,
-            stdout,
-            stderr,
-          });
-        },
+      // Hanging/spinning script wrapped with generated shell command is killed within ~1.5s, exiting 0 silently.
+      const hangingScriptPath = path.join(homeDir, "hang.js");
+      await fs.writeFile(
+        hangingScriptPath,
+        "setInterval(() => {}, 1000);\n",
+        "utf8",
       );
-    });
-    const hangElapsed = Date.now() - hangStart;
-    assert.equal(hangRes.exitCode, 0);
-    assert.equal(hangRes.stdout, "");
-    assert.equal(hangRes.stderr, "");
-    assert.ok(hangElapsed < 2_500, `SIGALRM shell command took ${hangElapsed}ms`);
+      const hangingCmd = buildHookCommand(
+        process.execPath,
+        hangingScriptPath,
+        "claude",
+      );
+      const hangStart = Date.now();
+      const hangRes = await new Promise<{
+        exitCode: number | null;
+        stdout: string;
+        stderr: string;
+      }>((resolve, reject) => {
+        execFile(
+          "/bin/sh",
+          ["-c", hangingCmd],
+          { encoding: "utf8", timeout: 3_000 },
+          (error, stdout, stderr) => {
+            if (error && typeof (error as { code?: unknown }).code !== "number") {
+              reject(error);
+              return;
+            }
+            resolve({
+              exitCode: error ? Number((error as { code?: unknown }).code ?? 1) : 0,
+              stdout,
+              stderr,
+            });
+          },
+        );
+      });
+      const hangElapsed = Date.now() - hangStart;
+      assert.equal(hangRes.exitCode, 0);
+      assert.equal(hangRes.stdout, "");
+      assert.equal(hangRes.stderr, "");
+      assert.ok(hangElapsed < 2_500, `timeout shell command took ${hangElapsed}ms`);
+    }
 
     // Pure merge / remove preserves unrelated keys and unrelated hooks mentioning tokenmove.
     const cmd = buildHookCommand(
@@ -977,141 +1030,165 @@ test("hooks sendTaskStartSignal is silent, shell command fails open on missing b
       JSON.stringify({ permissions: { allow: ["Bash"] } }),
       { encoding: "utf8", mode: 0o600 },
     );
-    await fs.chmod(realTarget, 0o600);
-    await fs.symlink(realTarget, symlinkPath);
+    if (process.platform !== "win32") {
+      await fs.chmod(realTarget, 0o600);
+    }
+    let canCreateSymlinks = true;
+    try {
+      await fs.symlink(realTarget, symlinkPath);
+    } catch (error: unknown) {
+      if (
+        process.platform === "win32" &&
+        (error as NodeJS.ErrnoException | undefined)?.code === "EPERM"
+      ) {
+        canCreateSymlinks = false;
+      } else {
+        throw error;
+      }
+    }
 
-    await installClientHook("claude", {
-      targetPath: symlinkPath,
-      cliPath: "/app/dist/src/cli.js",
-      nodePath: "/usr/local/bin/node",
-    });
+    if (canCreateSymlinks) {
+      await installClientHook("claude", {
+        targetPath: symlinkPath,
+        cliPath: "/app/dist/src/cli.js",
+        nodePath: "/usr/local/bin/node",
+      });
 
-    const linkStatAfterInstall = await fs.lstat(symlinkPath);
-    assert.equal(linkStatAfterInstall.isSymbolicLink(), true);
-    const realStatAfterInstall = await fs.stat(realTarget);
-    assert.equal(realStatAfterInstall.mode & 0o777, 0o600);
+      const linkStatAfterInstall = await fs.lstat(symlinkPath);
+      assert.equal(linkStatAfterInstall.isSymbolicLink(), true);
+      if (process.platform !== "win32") {
+        const realStatAfterInstall = await fs.stat(realTarget);
+        assert.equal(realStatAfterInstall.mode & 0o777, 0o600);
+      }
 
-    const afterInstall = JSON.parse(await fs.readFile(symlinkPath, "utf8")) as {
-      permissions: { allow: string[] };
-      hooks: { UserPromptSubmit: unknown[] };
-    };
-    assert.deepEqual(afterInstall.permissions.allow, ["Bash"]);
-    assert.equal(afterInstall.hooks.UserPromptSubmit.length, 1);
+      const afterInstall = JSON.parse(await fs.readFile(symlinkPath, "utf8")) as {
+        permissions: { allow: string[] };
+        hooks: { UserPromptSubmit: unknown[] };
+      };
+      assert.deepEqual(afterInstall.permissions.allow, ["Bash"]);
+      assert.equal(afterInstall.hooks.UserPromptSubmit.length, 1);
 
-    const uninstallRes = await uninstallClientHook("claude", {
-      targetPath: symlinkPath,
-    });
-    assert.equal(uninstallRes.changed, true);
-    const linkStatAfterUninstall = await fs.lstat(symlinkPath);
-    assert.equal(linkStatAfterUninstall.isSymbolicLink(), true);
-    const realStatAfterUninstall = await fs.stat(realTarget);
-    assert.equal(realStatAfterUninstall.mode & 0o777, 0o600);
+      const uninstallRes = await uninstallClientHook("claude", {
+        targetPath: symlinkPath,
+      });
+      assert.equal(uninstallRes.changed, true);
+      const linkStatAfterUninstall = await fs.lstat(symlinkPath);
+      assert.equal(linkStatAfterUninstall.isSymbolicLink(), true);
+      if (process.platform !== "win32") {
+        const realStatAfterUninstall = await fs.stat(realTarget);
+        assert.equal(realStatAfterUninstall.mode & 0o777, 0o600);
+      }
 
-    const afterUninstall = JSON.parse(
-      await fs.readFile(symlinkPath, "utf8"),
-    ) as Record<string, unknown>;
-    assert.deepEqual(afterUninstall, { permissions: { allow: ["Bash"] } });
+      const afterUninstall = JSON.parse(
+        await fs.readFile(symlinkPath, "utf8"),
+      ) as Record<string, unknown>;
+      assert.deepEqual(afterUninstall, { permissions: { allow: ["Bash"] } });
 
-    // Multi-hop dangling symlink chain a -> b -> missing_c creates missing_c while preserving BOTH a and b as symlinks.
-    const chainC = path.join(homeDir, "chain-missing-c.json");
-    const chainB = path.join(homeDir, "chain-b.json");
-    const chainA = path.join(homeDir, "chain-a.json");
-    await fs.symlink(chainC, chainB);
-    await fs.symlink(chainB, chainA);
+      // Multi-hop dangling symlink chain a -> b -> missing_c creates missing_c while preserving BOTH a and b as symlinks.
+      const chainC = path.join(homeDir, "chain-missing-c.json");
+      const chainB = path.join(homeDir, "chain-b.json");
+      const chainA = path.join(homeDir, "chain-a.json");
+      await fs.symlink(chainC, chainB);
+      await fs.symlink(chainB, chainA);
 
-    await installClientHook("codex", {
-      targetPath: chainA,
-      cliPath: "/app/dist/src/cli.js",
-      nodePath: "/usr/local/bin/node",
-    });
+      await installClientHook("codex", {
+        targetPath: chainA,
+        cliPath: "/app/dist/src/cli.js",
+        nodePath: "/usr/local/bin/node",
+      });
 
-    assert.equal((await fs.lstat(chainA)).isSymbolicLink(), true);
-    assert.equal((await fs.lstat(chainB)).isSymbolicLink(), true);
-    assert.equal((await fs.lstat(chainC)).isFile(), true);
-    const chainInstalled = JSON.parse(await fs.readFile(chainC, "utf8")) as {
-      hooks: { UserPromptSubmit: unknown[] };
-    };
-    assert.equal(chainInstalled.hooks.UserPromptSubmit.length, 1);
+      assert.equal((await fs.lstat(chainA)).isSymbolicLink(), true);
+      assert.equal((await fs.lstat(chainB)).isSymbolicLink(), true);
+      assert.equal((await fs.lstat(chainC)).isFile(), true);
+      const chainInstalled = JSON.parse(await fs.readFile(chainC, "utf8")) as {
+        hooks: { UserPromptSubmit: unknown[] };
+      };
+      assert.equal(chainInstalled.hooks.UserPromptSubmit.length, 1);
 
-    const chainUninstall = await uninstallClientHook("codex", {
-      targetPath: chainA,
-    });
-    assert.equal(chainUninstall.changed, true);
-    assert.equal((await fs.lstat(chainA)).isSymbolicLink(), true);
-    assert.equal((await fs.lstat(chainB)).isSymbolicLink(), true);
-    assert.deepEqual(
-      JSON.parse(await fs.readFile(chainC, "utf8")),
-      {},
-    );
+      const chainUninstall = await uninstallClientHook("codex", {
+        targetPath: chainA,
+      });
+      assert.equal(chainUninstall.changed, true);
+      assert.equal((await fs.lstat(chainA)).isSymbolicLink(), true);
+      assert.equal((await fs.lstat(chainB)).isSymbolicLink(), true);
+      assert.deepEqual(
+        JSON.parse(await fs.readFile(chainC, "utf8")),
+        {},
+      );
 
-    // POSIX component-by-component symlink resolution:
-    // alias -> real/deep and real/deep/settings.json -> ../settings.json resolves to real/settings.json, NOT <parent-of-alias>/settings.json.
-    const posixDir = path.join(homeDir, "posix-sym");
-    const realDir = path.join(posixDir, "real");
-    const realDeepDir = path.join(realDir, "deep");
-    await fs.mkdir(realDeepDir, { recursive: true });
-    const realSettingsPath = path.join(realDir, "settings.json");
-    const wrongParentSettingsPath = path.join(posixDir, "settings.json");
-    await fs.writeFile(
-      realSettingsPath,
-      JSON.stringify({ permissions: { allow: ["Read"] } }),
-      "utf8",
-    );
-    await fs.symlink(path.join("..", "settings.json"), path.join(realDeepDir, "settings.json"));
-    await fs.symlink(path.join("real", "deep"), path.join(posixDir, "alias"));
+      // POSIX component-by-component symlink resolution:
+      // alias -> real/deep and real/deep/settings.json -> ../settings.json resolves to real/settings.json, NOT <parent-of-alias>/settings.json.
+      const posixDir = path.join(homeDir, "posix-sym");
+      const realDir = path.join(posixDir, "real");
+      const realDeepDir = path.join(realDir, "deep");
+      await fs.mkdir(realDeepDir, { recursive: true });
+      const realSettingsPath = path.join(realDir, "settings.json");
+      const wrongParentSettingsPath = path.join(posixDir, "settings.json");
+      await fs.writeFile(
+        realSettingsPath,
+        JSON.stringify({ permissions: { allow: ["Read"] } }),
+        "utf8",
+      );
+      await fs.symlink(path.join("..", "settings.json"), path.join(realDeepDir, "settings.json"));
+      await fs.symlink(path.join("real", "deep"), path.join(posixDir, "alias"));
 
-    const aliasSettingsPath = path.join(posixDir, "alias", "settings.json");
-    await installClientHook("claude", {
-      targetPath: aliasSettingsPath,
-      cliPath: "/app/dist/src/cli.js",
-      nodePath: "/usr/local/bin/node",
-    });
+      const aliasSettingsPath = path.join(posixDir, "alias", "settings.json");
+      await installClientHook("claude", {
+        targetPath: aliasSettingsPath,
+        cliPath: "/app/dist/src/cli.js",
+        nodePath: "/usr/local/bin/node",
+      });
 
-    const realAfterInstall = JSON.parse(await fs.readFile(realSettingsPath, "utf8")) as {
-      permissions: { allow: string[] };
-      hooks: { UserPromptSubmit: unknown[] };
-    };
-    assert.deepEqual(realAfterInstall.permissions.allow, ["Read"]);
-    assert.equal(realAfterInstall.hooks.UserPromptSubmit.length, 1);
-    await assert.rejects(() => fs.lstat(wrongParentSettingsPath), { code: "ENOENT" });
+      const realAfterInstall = JSON.parse(await fs.readFile(realSettingsPath, "utf8")) as {
+        permissions: { allow: string[] };
+        hooks: { UserPromptSubmit: unknown[] };
+      };
+      assert.deepEqual(realAfterInstall.permissions.allow, ["Read"]);
+      assert.equal(realAfterInstall.hooks.UserPromptSubmit.length, 1);
+      await assert.rejects(() => fs.lstat(wrongParentSettingsPath), { code: "ENOENT" });
 
-    const posixUninstall = await uninstallClientHook("claude", {
-      targetPath: aliasSettingsPath,
-    });
-    assert.equal(posixUninstall.changed, true);
-    assert.deepEqual(
-      JSON.parse(await fs.readFile(realSettingsPath, "utf8")),
-      { permissions: { allow: ["Read"] } },
-    );
-    await assert.rejects(() => fs.lstat(wrongParentSettingsPath), { code: "ENOENT" });
+      const posixUninstall = await uninstallClientHook("claude", {
+        targetPath: aliasSettingsPath,
+      });
+      assert.equal(posixUninstall.changed, true);
+      assert.deepEqual(
+        JSON.parse(await fs.readFile(realSettingsPath, "utf8")),
+        { permissions: { allow: ["Read"] } },
+      );
+      await assert.rejects(() => fs.lstat(wrongParentSettingsPath), { code: "ENOENT" });
 
-    // Dangling symlink with missing-dir/.. MUST reject and never resolve to existing settings.json.
-    const dotDotDir = path.join(homeDir, "dotdot-escape");
-    await fs.mkdir(dotDotDir, { recursive: true });
-    const guardedSettingsPath = path.join(dotDotDir, "settings.json");
-    const originalContent = `${JSON.stringify({ permissions: { allow: ["Bash"] }, hooks: { PreToolUse: [] } })}\n`;
-    await fs.writeFile(guardedSettingsPath, originalContent, {
-      encoding: "utf8",
-      mode: 0o600,
-    });
-    await fs.chmod(guardedSettingsPath, 0o600);
-    const brokenSymlinkPath = path.join(dotDotDir, "broken.json");
-    await fs.symlink(
-      ["missing-dir", "..", "settings.json"].join(path.sep),
-      brokenSymlinkPath,
-    );
+      // Dangling symlink with missing-dir/.. MUST reject and never resolve to existing settings.json.
+      const dotDotDir = path.join(homeDir, "dotdot-escape");
+      await fs.mkdir(dotDotDir, { recursive: true });
+      const guardedSettingsPath = path.join(dotDotDir, "settings.json");
+      const originalContent = `${JSON.stringify({ permissions: { allow: ["Bash"] }, hooks: { PreToolUse: [] } })}\n`;
+      await fs.writeFile(guardedSettingsPath, originalContent, {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+      if (process.platform !== "win32") {
+        await fs.chmod(guardedSettingsPath, 0o600);
+      }
+      const brokenSymlinkPath = path.join(dotDotDir, "broken.json");
+      await fs.symlink(
+        ["missing-dir", "..", "settings.json"].join(path.sep),
+        brokenSymlinkPath,
+      );
 
-    await assert.rejects(
-      () =>
-        installClientHook("claude", {
-          targetPath: brokenSymlinkPath,
-          cliPath: "/app/dist/src/cli.js",
-          nodePath: "/usr/local/bin/node",
-        }),
-      /non-existent directory/i,
-    );
-    assert.equal(await fs.readFile(guardedSettingsPath, "utf8"), originalContent);
-    assert.equal((await fs.stat(guardedSettingsPath)).mode & 0o777, 0o600);
+      await assert.rejects(
+        () =>
+          installClientHook("claude", {
+            targetPath: brokenSymlinkPath,
+            cliPath: "/app/dist/src/cli.js",
+            nodePath: "/usr/local/bin/node",
+          }),
+        /non-existent directory/i,
+      );
+      assert.equal(await fs.readFile(guardedSettingsPath, "utf8"), originalContent);
+      if (process.platform !== "win32") {
+        assert.equal((await fs.stat(guardedSettingsPath)).mode & 0o777, 0o600);
+      }
+    }
 
     void createInitialState;
   } finally {
@@ -1144,7 +1221,9 @@ test("saveConfigPatch, loadConfig consistency rules, raw config rollback, and ha
 
     const cfgPath = path.join(homeDir, "config.json");
     const cfgStat = await fs.stat(cfgPath);
-    assert.equal(cfgStat.mode & 0o777, 0o600);
+    if (process.platform !== "win32") {
+      assert.equal(cfgStat.mode & 0o777, 0o600);
+    }
     const rawSaved = JSON.parse(await fs.readFile(cfgPath, "utf8")) as Record<
       string,
       unknown
@@ -1324,7 +1403,7 @@ test("saveConfigPatch, loadConfig consistency rules, raw config rollback, and ha
     });
 
     // Item 5: non-ENOENT read error on rollbackStatePath propagates WITHOUT deleting backup.
-    if (process.getuid?.() !== 0) {
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
       await fs.chmod(rollbackStore.rollbackStatePath, 0o000);
       try {
         await assert.rejects(

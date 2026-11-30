@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createInitialState } from "./engine.js";
+import { chmodBestEffortOnWindows, renameWithRetry } from "./fs-atomic.js";
 import type {
   DaemonPhase,
   OriginPolicy,
@@ -285,8 +286,8 @@ async function writeAtomicFile(
     await fh.sync();
     await fh.close();
     fh = null;
-    await fs.chmod(tmpPath, mode);
-    await fs.rename(tmpPath, targetPath);
+    await chmodBestEffortOnWindows(tmpPath, mode);
+    await renameWithRetry(tmpPath, targetPath);
     await syncDirectory(dir);
   } catch (error) {
     if (fh !== null) {
@@ -510,7 +511,7 @@ async function writeExclusiveJsonFile(
     await fh.sync();
     await fh.close();
     fh = null;
-    await fs.chmod(tmpPath, mode);
+    await chmodBestEffortOnWindows(tmpPath, mode);
     await fs.link(tmpPath, targetPath);
     await syncDirectory(dir);
   } finally {
@@ -584,7 +585,7 @@ export class TokenMoveStore {
 
   async ensureHomeDir(): Promise<void> {
     await fs.mkdir(this.homeDir, { recursive: true, mode: 0o700 });
-    await fs.chmod(this.homeDir, 0o700);
+    await chmodBestEffortOnWindows(this.homeDir, 0o700);
   }
 
   private async acquireExclusivePath(
@@ -740,7 +741,7 @@ export class TokenMoveStore {
 
     const backupPath = `${this.statePath}.corrupt.${Date.now()}`;
     try {
-      await fs.rename(this.statePath, backupPath);
+      await renameWithRetry(this.statePath, backupPath);
     } catch {
       // Ignore backup failure if file disappeared concurrently.
     }
@@ -822,7 +823,7 @@ export class TokenMoveStore {
           return;
         }
         try {
-          await fs.rename(rollbackPath, statePath);
+          await renameWithRetry(rollbackPath, statePath);
         } catch (error: unknown) {
           const err = error as NodeJS.ErrnoException;
           if (err?.code !== "ENOENT") {
@@ -921,7 +922,7 @@ export class TokenMoveStore {
       return false;
     }
 
-    await fs.rename(this.rollbackStatePath, this.statePath);
+    await renameWithRetry(this.rollbackStatePath, this.statePath);
     // POSIX rename(2) is a no-op when both paths link to the same inode; explicitly unlink rollbackStatePath.
     await unlinkIgnoringEnoent(this.rollbackStatePath);
     // Sync directory so restored state.json is durable before removing rollbackMetaPath.
@@ -945,7 +946,7 @@ export class TokenMoveStore {
     await this.ensureHomeDir();
     const existing = await this.readAuthToken();
     if (existing !== null) {
-      await fs.chmod(this.authTokenPath, 0o600);
+      await chmodBestEffortOnWindows(this.authTokenPath, 0o600);
       return existing;
     }
     const token = crypto.randomBytes(32).toString("hex");

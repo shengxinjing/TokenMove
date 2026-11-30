@@ -1,11 +1,14 @@
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { NECK_STROKES } from "./exercises/neck-write.js";
-import { POSE_INDEX, getVisibility } from "./exercises/pose-math.js";
+import { POSE_INDEX, clamp, getVisibility } from "./exercises/pose-math.js";
 import type {
+  ExerciseId,
+  GuidanceCode,
   NeckSector,
   NeckStrokeId,
   NeckWriteVisualState,
 } from "./exercises/types.js";
+import { type VisualTone, resolveExerciseVisualTone } from "./hud.js";
 
 const CURATED_JOINTS: readonly number[] = [
   POSE_INDEX.NOSE,
@@ -79,6 +82,8 @@ const STROKE_LABELS: Readonly<Record<NeckStrokeId, string>> = {
 const MAX_TRAIL_POINTS = 14;
 const SECTOR_FLASH_DURATION_MS = 750;
 const TOAST_DURATION_MS = 1100;
+const REP_FLASH_DURATION_MS = 520;
+const REP_TOAST_DURATION_MS = 950;
 
 export interface NeckWriteOverlayVisualState {
   trail: Array<{ x: number; y: number }>;
@@ -88,10 +93,76 @@ export interface NeckWriteOverlayVisualState {
   lastPhase: NeckWriteVisualState["phase"] | null;
 }
 
+export interface ExerciseOverlayContext {
+  readonly exerciseId: ExerciseId;
+  readonly phase: string;
+  readonly guidance: GuidanceCode | null;
+  readonly progress: number;
+  readonly gateOk: boolean;
+  readonly reps: number;
+  readonly targetReps: number;
+  readonly repCompleted: boolean;
+  readonly metrics: Readonly<Record<string, number>>;
+}
+
+export interface ExerciseOverlayVisualState {
+  repFlashAtMs: number;
+  toastText: string | null;
+  toastAtMs: number;
+  bagHitAtMs: number;
+  bagHitDir: -1 | 1;
+  bagCombo: number;
+}
+
 export interface DrawPoseOverlayOptions {
   neckWrite?: NeckWriteVisualState;
   neckVisual?: NeckWriteOverlayVisualState;
+  exercise?: ExerciseOverlayContext;
+  exerciseVisual?: ExerciseOverlayVisualState;
   nowMs?: number;
+  mirrored?: boolean;
+}
+
+export function createExerciseOverlayVisualState(): ExerciseOverlayVisualState {
+  return {
+    repFlashAtMs: 0,
+    toastText: null,
+    toastAtMs: 0,
+    bagHitAtMs: 0,
+    bagHitDir: 1,
+    bagCombo: 0,
+  };
+}
+
+export function resetExerciseOverlayVisualState(
+  state: ExerciseOverlayVisualState,
+): void {
+  state.repFlashAtMs = 0;
+  state.toastText = null;
+  state.toastAtMs = 0;
+  state.bagHitAtMs = 0;
+  state.bagHitDir = 1;
+  state.bagCombo = 0;
+}
+
+export function updateExerciseOverlayVisualState(
+  state: ExerciseOverlayVisualState,
+  exercise: ExerciseOverlayContext,
+  nowMs: number,
+): void {
+  if (exercise.repCompleted) {
+    state.repFlashAtMs = nowMs;
+    if (exercise.exerciseId === "punch-bag") {
+      state.toastText = `重拳命中 x${exercise.reps} !`;
+      state.bagHitAtMs = nowMs;
+      state.bagCombo = exercise.reps;
+      const hitHand = exercise.metrics.lastHitHand ?? -1;
+      state.bagHitDir = hitHand < 0 ? 1 : -1;
+    } else {
+      state.toastText = `完成第 ${exercise.reps} 次 ✓`;
+    }
+    state.toastAtMs = nowMs;
+  }
 }
 
 export function createNeckWriteOverlayVisualState(): NeckWriteOverlayVisualState {
@@ -121,25 +192,27 @@ export function updateNeckWriteOverlayVisualState(
   nowMs: number,
 ): void {
   if (
-    state.lastPhase !== neckWrite.phase &&
-    (neckWrite.phase === "calibrating" ||
-      (state.lastPhase === "centering" && neckWrite.phase === "writing"))
+    repCompleted ||
+    (state.lastPhase !== neckWrite.phase &&
+      (neckWrite.phase === "calibrating" ||
+        neckWrite.phase === "centering" ||
+        neckWrite.phase === "writing"))
   ) {
     state.trail.length = 0;
     state.sectorFlashAtMs = {};
   }
   state.lastPhase = neckWrite.phase;
 
-  if (neckWrite.cursorValid && neckWrite.phase === "writing") {
+  if (neckWrite.cursorValid && neckWrite.phase === "writing" && !repCompleted) {
     state.trail.push({ x: neckWrite.cursorX, y: neckWrite.cursorY });
     if (state.trail.length > MAX_TRAIL_POINTS) {
       state.trail.shift();
     }
-  } else if (!neckWrite.cursorValid) {
+  } else if (!neckWrite.cursorValid || neckWrite.phase !== "writing") {
     state.trail.length = 0;
   }
 
-  if (neckWrite.newlyRecognizedSector) {
+  if (!repCompleted && neckWrite.newlyRecognizedSector) {
     state.sectorFlashAtMs[neckWrite.newlyRecognizedSector] = nowMs;
   }
 
@@ -193,12 +266,39 @@ export function drawPoseOverlay(
   ctx.clearRect(0, 0, rect.width, rect.height);
 
   const neckWrite = options?.neckWrite;
+  const exercise = options?.exercise;
+  const exerciseVisual = options?.exerciseVisual;
+  const nowMs = options?.nowMs ?? performance.now();
 
-  if (landmarks && landmarks.length > 0) {
+  const repFlashElapsed =
+    exerciseVisual && exerciseVisual.repFlashAtMs > 0
+      ? nowMs - exerciseVisual.repFlashAtMs
+      : -1;
+  const isRepFlashing =
+    repFlashElapsed >= 0 && repFlashElapsed < REP_FLASH_DURATION_MS;
+
+  const visualTone: VisualTone | null = exercise
+    ? isRepFlashing
+      ? "success"
+      : resolveExerciseVisualTone(
+          exercise.exerciseId,
+          exercise.phase,
+          exercise.gateOk,
+          exercise.metrics,
+        )
+    : null;
+  const tonePalette = visualTone
+    ? getTonePalette(visualTone, exercise ? exercise.progress : 0)
+    : null;
+
+  // For neck-write, keep the face clean behind the 「米」 calligraphy HUD so stray
+  // ear/shoulder skeleton dots do not distract from the live chin cursor.
+  if (landmarks && landmarks.length > 0 && !neckWrite) {
     const videoWidth = video.videoWidth > 0 ? video.videoWidth : rect.width;
     const videoHeight = video.videoHeight > 0 ? video.videoHeight : rect.height;
 
-    // Match CSS `object-fit: cover` and mirrored `scaleX(-1)` video display.
+    // Match CSS `object-fit: cover` and mirrored `scaleX(-1)` (or unmirrored rear) display.
+    const mirrored = options?.mirrored !== false;
     const coverScale = Math.max(rect.width / videoWidth, rect.height / videoHeight);
     const renderedWidth = videoWidth * coverScale;
     const renderedHeight = videoHeight * coverScale;
@@ -206,20 +306,73 @@ export function drawPoseOverlay(
     const offsetY = (rect.height - renderedHeight) / 2;
 
     const projectPoint = (lm: NormalizedLandmark): { x: number; y: number } => ({
-      x: offsetX + (1 - lm.x) * renderedWidth,
+      x: offsetX + (mirrored ? 1 - lm.x : lm.x) * renderedWidth,
       y: offsetY + lm.y * renderedHeight,
     });
+    const projectY = (normY: number): number => offsetY + normY * renderedHeight;
 
-    ctx.save();
-    if (neckWrite) {
-      // Keep the skeleton subtle behind the on-screen "米" calligraphy guide.
-      ctx.globalAlpha = 0.28;
+    const leftShoulderLm = landmarks[POSE_INDEX.LEFT_SHOULDER];
+    const rightShoulderLm = landmarks[POSE_INDEX.RIGHT_SHOULDER];
+
+    if (
+      exercise?.exerciseId === "punch-bag" &&
+      exercise.repCompleted &&
+      exerciseVisual &&
+      leftShoulderLm &&
+      rightShoulderLm
+    ) {
+      const hitIsLeft = (exercise.metrics.lastHitHand ?? -1) < 0;
+      const hitWristLm =
+        landmarks[hitIsLeft ? POSE_INDEX.LEFT_WRIST : POSE_INDEX.RIGHT_WRIST];
+      if (hitWristLm) {
+        const bagAnchorX = clamp(
+          (projectPoint(leftShoulderLm).x + projectPoint(rightShoulderLm).x) / 2,
+          rect.width * 0.28,
+          rect.width * 0.66,
+        );
+        const hitPt = projectPoint(hitWristLm);
+        exerciseVisual.bagHitDir = hitPt.x <= bagAnchorX ? 1 : -1;
+      }
     }
 
+    if (exercise && tonePalette) {
+      drawExerciseTargetZones(
+        ctx,
+        rect.width,
+        rect.height,
+        landmarks,
+        exercise,
+        visualTone!,
+        tonePalette,
+        projectPoint,
+        projectY,
+        nowMs,
+        exerciseVisual,
+      );
+    }
+
+    const strokeColor = tonePalette ? tonePalette.stroke : LINE_COLOR;
+    const jointColor = tonePalette ? tonePalette.joint : JOINT_COLOR;
+
+    const sideBendOuterIsLeft =
+      exercise?.exerciseId === "side-bend" && leftShoulderLm && rightShoulderLm
+        ? (() => {
+            const leftScreenLeft =
+              projectPoint(leftShoulderLm).x <= projectPoint(rightShoulderLm).x;
+            const targetLeft = (exercise.metrics.targetSide ?? -1) < 0;
+            // Outer arm is screen-right when bending screen-left, screen-left when bending screen-right.
+            return targetLeft ? !leftScreenLeft : leftScreenLeft;
+          })()
+        : null;
+    const punchTargetIsLeft =
+      exercise?.exerciseId === "punch-bag"
+        ? (exercise.metrics.targetHand ?? -1) < 0
+        : null;
+
+    ctx.save();
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.strokeStyle = LINE_COLOR;
 
     for (const [startIdx, endIdx] of CURATED_CONNECTIONS) {
       const startLm = landmarks[startIdx];
@@ -235,23 +388,168 @@ export function drawPoseOverlay(
 
       const start = projectPoint(startLm);
       const end = projectPoint(endLm);
+      const isShoulderBar =
+        (exercise?.exerciseId === "shoulder-shrug" ||
+          exercise?.exerciseId === "side-bend" ||
+          exercise?.exerciseId === "neck-tilt") &&
+        startIdx === POSE_INDEX.LEFT_SHOULDER &&
+        endIdx === POSE_INDEX.RIGHT_SHOULDER;
+      const isHipBar =
+        exercise?.exerciseId === "squat" &&
+        startIdx === POSE_INDEX.LEFT_HIP &&
+        endIdx === POSE_INDEX.RIGHT_HIP;
+      const isChestOpenArm =
+        exercise?.exerciseId === "chest-open" &&
+        ((startIdx === POSE_INDEX.LEFT_SHOULDER && endIdx === POSE_INDEX.LEFT_ELBOW) ||
+          (startIdx === POSE_INDEX.LEFT_ELBOW && endIdx === POSE_INDEX.LEFT_WRIST) ||
+          (startIdx === POSE_INDEX.RIGHT_SHOULDER && endIdx === POSE_INDEX.RIGHT_ELBOW) ||
+          (startIdx === POSE_INDEX.RIGHT_ELBOW && endIdx === POSE_INDEX.RIGHT_WRIST));
+      const isSideBendOuterArm =
+        sideBendOuterIsLeft !== null &&
+        (sideBendOuterIsLeft
+          ? (startIdx === POSE_INDEX.LEFT_SHOULDER && endIdx === POSE_INDEX.LEFT_ELBOW) ||
+            (startIdx === POSE_INDEX.LEFT_ELBOW && endIdx === POSE_INDEX.LEFT_WRIST)
+          : (startIdx === POSE_INDEX.RIGHT_SHOULDER && endIdx === POSE_INDEX.RIGHT_ELBOW) ||
+            (startIdx === POSE_INDEX.RIGHT_ELBOW && endIdx === POSE_INDEX.RIGHT_WRIST));
+      const isPunchActiveArm =
+        punchTargetIsLeft !== null &&
+        (punchTargetIsLeft
+          ? (startIdx === POSE_INDEX.LEFT_SHOULDER && endIdx === POSE_INDEX.LEFT_ELBOW) ||
+            (startIdx === POSE_INDEX.LEFT_ELBOW && endIdx === POSE_INDEX.LEFT_WRIST)
+          : (startIdx === POSE_INDEX.RIGHT_SHOULDER && endIdx === POSE_INDEX.RIGHT_ELBOW) ||
+            (startIdx === POSE_INDEX.RIGHT_ELBOW && endIdx === POSE_INDEX.RIGHT_WRIST));
+      const isHighlightBar =
+        isShoulderBar ||
+        isHipBar ||
+        isChestOpenArm ||
+        isSideBendOuterArm ||
+        isPunchActiveArm;
+
+      ctx.save();
+      ctx.strokeStyle = isPunchActiveArm ? "#FF6B4A" : strokeColor;
+      ctx.lineWidth = isPunchActiveArm ? 5.5 : isHighlightBar ? 5 : 3;
+      if (isHighlightBar && tonePalette) {
+        ctx.shadowColor = isPunchActiveArm
+          ? "rgba(255, 107, 74, 0.72)"
+          : tonePalette.glow;
+        ctx.shadowBlur = isPunchActiveArm ? 14 : 12;
+      }
       ctx.beginPath();
       ctx.moveTo(start.x, start.y);
       ctx.lineTo(end.x, end.y);
       ctx.stroke();
+      ctx.restore();
     }
 
+    const fistPulse = 0.5 + 0.5 * Math.sin(nowMs / 170);
     for (const idx of CURATED_JOINTS) {
       const lm = landmarks[idx];
       if (!lm || getVisibility(lm) <= MIN_DRAW_VISIBILITY) {
         continue;
       }
       const point = projectPoint(lm);
+      const isAlertJoint =
+        ((exercise?.guidance === "relax-arms" ||
+          exercise?.guidance === "chest-lift-arms" ||
+          exercise?.guidance === "punch-guard-up") &&
+          (idx === POSE_INDEX.LEFT_ELBOW ||
+            idx === POSE_INDEX.RIGHT_ELBOW ||
+            idx === POSE_INDEX.LEFT_WRIST ||
+            idx === POSE_INDEX.RIGHT_WRIST)) ||
+        (exercise?.guidance === "keep-head" && idx === POSE_INDEX.NOSE) ||
+        (exercise?.guidance === "neck-tilt-keep-shoulders" &&
+          (idx === POSE_INDEX.LEFT_SHOULDER || idx === POSE_INDEX.RIGHT_SHOULDER));
+      const isPrimaryShoulder =
+        (exercise?.exerciseId === "shoulder-shrug" ||
+          exercise?.exerciseId === "side-bend" ||
+          exercise?.exerciseId === "neck-tilt") &&
+        (idx === POSE_INDEX.LEFT_SHOULDER || idx === POSE_INDEX.RIGHT_SHOULDER);
+      const isPrimaryHip =
+        exercise?.exerciseId === "squat" &&
+        (idx === POSE_INDEX.LEFT_HIP || idx === POSE_INDEX.RIGHT_HIP);
+      const isPrimaryChestOpen =
+        exercise?.exerciseId === "chest-open" &&
+        (idx === POSE_INDEX.LEFT_ELBOW ||
+          idx === POSE_INDEX.RIGHT_ELBOW ||
+          idx === POSE_INDEX.LEFT_WRIST ||
+          idx === POSE_INDEX.RIGHT_WRIST);
+      const isPrimarySideBendArm =
+        sideBendOuterIsLeft !== null &&
+        (sideBendOuterIsLeft
+          ? idx === POSE_INDEX.LEFT_ELBOW || idx === POSE_INDEX.LEFT_WRIST
+          : idx === POSE_INDEX.RIGHT_ELBOW || idx === POSE_INDEX.RIGHT_WRIST);
+      const isPrimaryNeckHead =
+        exercise?.exerciseId === "neck-tilt" &&
+        (idx === POSE_INDEX.NOSE ||
+          idx === POSE_INDEX.LEFT_EAR ||
+          idx === POSE_INDEX.RIGHT_EAR);
+      const isPunchWrist =
+        punchTargetIsLeft !== null &&
+        (idx === POSE_INDEX.LEFT_WRIST || idx === POSE_INDEX.RIGHT_WRIST);
+      const isTargetPunchWrist =
+        punchTargetIsLeft !== null &&
+        (punchTargetIsLeft
+          ? idx === POSE_INDEX.LEFT_WRIST
+          : idx === POSE_INDEX.RIGHT_WRIST);
+      const isPrimaryJoint =
+        isPrimaryShoulder ||
+        isPrimaryHip ||
+        isPrimaryChestOpen ||
+        isPrimarySideBendArm ||
+        isPrimaryNeckHead ||
+        isPunchWrist;
+
+      if (isAlertJoint) {
+        const alertPulse = 0.5 + 0.5 * Math.sin(nowMs / 170);
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 10 + alertPulse * 4, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255, 107, 74, 0.25)";
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = "#FF6B4A";
+        ctx.stroke();
+      }
+
+      if (isPunchWrist) {
+        ctx.save();
+        if (isTargetPunchWrist) {
+          const gloveR = 14 + fistPulse * 4;
+          ctx.shadowColor = "rgba(255, 107, 74, 0.85)";
+          ctx.shadowBlur = 14;
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, gloveR, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 107, 74, 0.26)";
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = fistPulse > 0.5 ? "#FF6B4A" : "#FFB84D";
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 11, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.72)";
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       ctx.beginPath();
-      ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = JOINT_COLOR;
+      ctx.arc(
+        point.x,
+        point.y,
+        isTargetPunchWrist ? 7 : isPrimaryJoint ? 6 : 4.5,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fillStyle = isAlertJoint
+        ? "#FF6B4A"
+        : isTargetPunchWrist
+          ? "#FFB84D"
+          : jointColor;
       ctx.fill();
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.strokeStyle = JOINT_BORDER_COLOR;
       ctx.stroke();
     }
@@ -266,7 +564,18 @@ export function drawPoseOverlay(
       rect.height,
       neckWrite,
       options?.neckVisual,
-      options?.nowMs ?? performance.now(),
+      nowMs,
+    );
+  } else if (exercise && visualTone && tonePalette) {
+    drawExerciseCoachHud(
+      ctx,
+      rect.width,
+      rect.height,
+      exercise,
+      visualTone,
+      tonePalette,
+      exerciseVisual,
+      nowMs,
     );
   }
 }
@@ -841,4 +1150,2437 @@ function drawRoundedRectPath(
   ctx.arcTo(x, y + height, x, y, r);
   ctx.arcTo(x, y, x + width, y, r);
   ctx.closePath();
+}
+
+interface TonePalette {
+  readonly stroke: string;
+  readonly joint: string;
+  readonly softFill: string;
+  readonly glow: string;
+  readonly borderAlpha: number;
+}
+
+function lerpRgb(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number,
+): string {
+  const k = clamp(t, 0, 1);
+  const r = Math.round(a[0] + (b[0] - a[0]) * k);
+  const g = Math.round(a[1] + (b[1] - a[1]) * k);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
+function getTonePalette(tone: VisualTone, progress: number): TonePalette {
+  switch (tone) {
+    case "warning":
+      return {
+        stroke: "#FF6B4A",
+        joint: "#FF6B4A",
+        softFill: "rgba(255, 107, 74, 0.18)",
+        glow: "rgba(255, 107, 74, 0.55)",
+        borderAlpha: 0.72,
+      };
+    case "calibrating":
+      return {
+        stroke: "#38BDF8",
+        joint: "#7DD3FC",
+        softFill: "rgba(56, 189, 248, 0.16)",
+        glow: "rgba(56, 189, 248, 0.45)",
+        borderAlpha: 0.48,
+      };
+    case "success":
+      return {
+        stroke: "#2EE6A6",
+        joint: "#2EE6A6",
+        softFill: "rgba(46, 230, 166, 0.2)",
+        glow: "rgba(46, 230, 166, 0.6)",
+        borderAlpha: 0.75,
+      };
+    case "return":
+      return {
+        stroke: "#22D3EE",
+        joint: "#67E8F9",
+        softFill: "rgba(34, 211, 238, 0.18)",
+        glow: "rgba(34, 211, 238, 0.5)",
+        borderAlpha: 0.52,
+      };
+    case "active": {
+      const blend = clamp((progress - 0.2) / 0.8, 0, 1);
+      const dynamicColor = lerpRgb([255, 184, 77], [46, 230, 166], blend);
+      return {
+        stroke: dynamicColor,
+        joint: "#FFB84D",
+        softFill: "rgba(255, 184, 77, 0.15)",
+        glow: "rgba(255, 184, 77, 0.45)",
+        borderAlpha: 0.42,
+      };
+    }
+  }
+}
+
+function drawExerciseTargetZones(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  landmarks: readonly NormalizedLandmark[],
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  projectPoint: (lm: NormalizedLandmark) => { x: number; y: number },
+  projectY: (normY: number) => number,
+  nowMs: number,
+  exerciseVisual?: ExerciseOverlayVisualState,
+): void {
+  const pulse = 0.5 + 0.5 * Math.sin(nowMs / 220);
+
+  if (exercise.exerciseId === "shoulder-shrug") {
+    const leftShoulder = landmarks[POSE_INDEX.LEFT_SHOULDER];
+    const rightShoulder = landmarks[POSE_INDEX.RIGHT_SHOULDER];
+    const targetLineY = exercise.metrics.targetLineY;
+    const restLineY = exercise.metrics.restLineY;
+
+    if (
+      !leftShoulder ||
+      !rightShoulder ||
+      targetLineY === undefined ||
+      restLineY === undefined ||
+      !Number.isFinite(targetLineY) ||
+      !Number.isFinite(restLineY) ||
+      exercise.phase === "calibrating" ||
+      exercise.phase === "framing"
+    ) {
+      return;
+    }
+
+    const ls = projectPoint(leftShoulder);
+    const rs = projectPoint(rightShoulder);
+    const bandLeft = Math.max(16, Math.min(ls.x, rs.x) - 34);
+    const bandRight = Math.min(width - 16, Math.max(ls.x, rs.x) + 34);
+    const topY = clamp(projectY(targetLineY), 54, height - 92);
+    const bottomY = clamp(projectY(restLineY), topY + 12, height - 76);
+    const isUpReached = exercise.phase === "up";
+    const wantsDown =
+      (exercise.phase === "up" && (exercise.metrics.qualified ?? 0) >= 1) ||
+      exercise.phase === "down";
+
+    ctx.save();
+
+    // Translucent shrug travel band between relax line and top target line.
+    ctx.fillStyle = isUpReached
+      ? "rgba(46, 230, 166, 0.14)"
+      : wantsDown
+        ? "rgba(34, 211, 238, 0.14)"
+        : "rgba(255, 184, 77, 0.1)";
+    ctx.fillRect(bandLeft, topY, bandRight - bandLeft, bottomY - topY);
+
+    // Top target height line (shoulders must cross above this line).
+    ctx.beginPath();
+    ctx.setLineDash([7, 5]);
+    ctx.moveTo(bandLeft, topY);
+    ctx.lineTo(bandRight, topY);
+    ctx.lineWidth = isUpReached ? 2.6 : 2;
+    ctx.strokeStyle = isUpReached
+      ? "#2EE6A6"
+      : wantsDown
+        ? "rgba(46, 230, 166, 0.45)"
+        : `rgba(255, 184, 77, ${(0.72 + pulse * 0.24).toFixed(3)})`;
+    ctx.stroke();
+
+    // Bottom relaxed return line (shoulders drop below this line to count +1).
+    ctx.beginPath();
+    ctx.setLineDash([5, 5]);
+    ctx.moveTo(bandLeft, bottomY);
+    ctx.lineTo(bandRight, bottomY);
+    ctx.lineWidth = wantsDown ? 2.4 : 1.5;
+    ctx.strokeStyle = wantsDown
+      ? `rgba(34, 211, 238, ${(0.78 + pulse * 0.22).toFixed(3)})`
+      : "rgba(226, 232, 240, 0.42)";
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Place top tag on the left end and bottom tag on the right end so they
+    // never vertically overlap even when the target band is narrow.
+    drawGuideLineTag(
+      ctx,
+      bandLeft,
+      topY,
+      isUpReached ? "目标线 ✓" : "目标高度",
+      isUpReached ? "#2EE6A6" : "#FFB84D",
+      width,
+      "left",
+    );
+    drawGuideLineTag(
+      ctx,
+      bandRight,
+      bottomY,
+      wantsDown ? "落回此线" : "放松线",
+      wantsDown ? "#22D3EE" : "rgba(226, 232, 240, 0.78)",
+      width,
+      "right",
+    );
+
+    // Directional chevron cues directly above/below both shoulders.
+    const arrowBob = Math.sin(nowMs / 180) * 4;
+    if (exercise.phase === "ready") {
+      drawDirectionChevron(ctx, ls.x, ls.y - 20 - arrowBob, "up", palette.stroke);
+      drawDirectionChevron(ctx, rs.x, rs.y - 20 - arrowBob, "up", palette.stroke);
+    } else if (wantsDown) {
+      drawDirectionChevron(ctx, ls.x, ls.y + 20 + arrowBob, "down", "#22D3EE");
+      drawDirectionChevron(ctx, rs.x, rs.y + 20 + arrowBob, "down", "#22D3EE");
+    } else if (exercise.phase === "up") {
+      // Holding at peak: glow ring around shoulder joints.
+      const holdPct = exercise.metrics.holdProgress ?? 0;
+      for (const pt of [ls, rs]) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(holdPct, 0.15, 1));
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#2EE6A6";
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (exercise.exerciseId === "overhead-reach") {
+    const upLineY = exercise.metrics.upLineY;
+    if (upLineY === undefined || !Number.isFinite(upLineY) || !exercise.gateOk) {
+      return;
+    }
+    const lineY = clamp(projectY(upLineY), 54, height - 96);
+    const isHolding = exercise.phase === "holding";
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([8, 6]);
+    ctx.moveTo(20, lineY);
+    ctx.lineTo(width - 20, lineY);
+    ctx.lineWidth = isHolding ? 2.5 : 1.8;
+    ctx.strokeStyle = isHolding
+      ? "#2EE6A6"
+      : tone === "return"
+        ? "rgba(34, 211, 238, 0.5)"
+        : "rgba(255, 184, 77, 0.75)";
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawGuideLineTag(
+      ctx,
+      24,
+      lineY,
+      isHolding ? "举手到位 ✓" : "双腕举过此线",
+      isHolding ? "#2EE6A6" : "#FFB84D",
+      width,
+    );
+    ctx.restore();
+    return;
+  }
+
+  if (exercise.exerciseId === "squat") {
+    const leftHip = landmarks[POSE_INDEX.LEFT_HIP];
+    const rightHip = landmarks[POSE_INDEX.RIGHT_HIP];
+    if (
+      !leftHip ||
+      !rightHip ||
+      !exercise.gateOk ||
+      exercise.phase === "calibrating" ||
+      exercise.phase === "framing"
+    ) {
+      return;
+    }
+
+    const baselineHipMidY = exercise.metrics.baselineHipMidY;
+    const baselineLegY = exercise.metrics.baselineAnkleHipDistanceY;
+    const rawTargetHipY =
+      exercise.metrics.targetHipY !== undefined &&
+      Number.isFinite(exercise.metrics.targetHipY)
+        ? exercise.metrics.targetHipY
+        : baselineHipMidY !== undefined &&
+            baselineLegY !== undefined &&
+            Number.isFinite(baselineHipMidY) &&
+            Number.isFinite(baselineLegY)
+          ? baselineHipMidY + baselineLegY * 0.22
+          : null;
+    const rawStandHipY =
+      exercise.metrics.standHipY !== undefined &&
+      Number.isFinite(exercise.metrics.standHipY)
+        ? exercise.metrics.standHipY
+        : baselineHipMidY !== undefined &&
+            baselineLegY !== undefined &&
+            Number.isFinite(baselineHipMidY) &&
+            Number.isFinite(baselineLegY)
+          ? baselineHipMidY + baselineLegY * 0.08
+          : null;
+
+    if (rawTargetHipY === null || rawStandHipY === null) {
+      return;
+    }
+
+    const lh = projectPoint(leftHip);
+    const rh = projectPoint(rightHip);
+    const hipMinX = Math.min(lh.x, rh.x);
+    const hipMaxX = Math.max(lh.x, rh.x);
+    const hipCenterX = (hipMinX + hipMaxX) / 2;
+    const halfSpan = Math.max((hipMaxX - hipMinX) / 2 + 40, 78);
+    const bandLeft = Math.max(16, hipCenterX - halfSpan);
+    const bandRight = Math.min(width - 16, hipCenterX + halfSpan);
+
+    const topY = clamp(projectY(rawStandHipY), 54, height - 108);
+    const bottomY = clamp(projectY(rawTargetHipY), topY + 14, height - 86);
+    const isBottom = exercise.phase === "bottom";
+    const wantsUp =
+      isBottom ||
+      (exercise.phase === "ascending" &&
+        (exercise.metrics.reachedBottom ?? 0) >= 1);
+
+    ctx.save();
+
+    // Translucent hip travel band between standing return line and bottom target line.
+    ctx.fillStyle = isBottom
+      ? "rgba(46, 230, 166, 0.14)"
+      : wantsUp
+        ? "rgba(34, 211, 238, 0.14)"
+        : "rgba(255, 184, 77, 0.1)";
+    ctx.fillRect(bandLeft, topY, bandRight - bandLeft, bottomY - topY);
+
+    // Top standing return line (hips must rise above this line to complete +1).
+    ctx.beginPath();
+    ctx.setLineDash([5, 5]);
+    ctx.moveTo(bandLeft, topY);
+    ctx.lineTo(bandRight, topY);
+    ctx.lineWidth = wantsUp ? 2.4 : 1.5;
+    ctx.strokeStyle = wantsUp
+      ? `rgba(34, 211, 238, ${(0.78 + pulse * 0.22).toFixed(3)})`
+      : "rgba(226, 232, 240, 0.42)";
+    ctx.stroke();
+
+    // Bottom squat target line (hips must cross below this line).
+    ctx.beginPath();
+    ctx.setLineDash([7, 5]);
+    ctx.moveTo(bandLeft, bottomY);
+    ctx.lineTo(bandRight, bottomY);
+    ctx.lineWidth = isBottom ? 2.6 : 2;
+    ctx.strokeStyle = isBottom
+      ? "#2EE6A6"
+      : wantsUp
+        ? "rgba(46, 230, 166, 0.45)"
+        : `rgba(255, 184, 77, ${(0.72 + pulse * 0.24).toFixed(3)})`;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Place bottom target tag on left and standing return tag on right so they
+    // never vertically overlap even when the hip travel band is compact.
+    drawGuideLineTag(
+      ctx,
+      bandLeft,
+      bottomY,
+      isBottom ? "蹲底到位 ✓" : "目标深蹲线",
+      isBottom ? "#2EE6A6" : "#FFB84D",
+      width,
+      "left",
+    );
+    drawGuideLineTag(
+      ctx,
+      bandRight,
+      topY,
+      wantsUp ? "站回此线" : "站直线",
+      wantsUp ? "#22D3EE" : "rgba(226, 232, 240, 0.78)",
+      width,
+      "right",
+    );
+
+    const arrowBob = Math.sin(nowMs / 180) * 4;
+    if (exercise.phase === "standing" || exercise.phase === "descending") {
+      drawDirectionChevron(ctx, lh.x, lh.y + 18 + arrowBob, "down", palette.stroke);
+      drawDirectionChevron(ctx, rh.x, rh.y + 18 + arrowBob, "down", palette.stroke);
+    } else if (wantsUp) {
+      drawDirectionChevron(ctx, lh.x, lh.y - 18 - arrowBob, "up", "#22D3EE");
+      drawDirectionChevron(ctx, rh.x, rh.y - 18 - arrowBob, "up", "#22D3EE");
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (exercise.exerciseId === "chest-open") {
+    const leftShoulder = landmarks[POSE_INDEX.LEFT_SHOULDER];
+    const rightShoulder = landmarks[POSE_INDEX.RIGHT_SHOULDER];
+    if (!leftShoulder || !rightShoulder || exercise.phase === "framing") {
+      return;
+    }
+
+    const ls = projectPoint(leftShoulder);
+    const rs = projectPoint(rightShoulder);
+    const shoulderMidX = (ls.x + rs.x) / 2;
+    const shoulderMidY = (ls.y + rs.y) / 2;
+    const shoulderScalePx = Math.max(40, Math.hypot(rs.x - ls.x, rs.y - ls.y));
+
+    const bandTop = clamp(shoulderMidY - 0.55 * shoulderScalePx, 54, height - 120);
+    const bandBottom = clamp(shoulderMidY + 0.5 * shoulderScalePx, bandTop + 42, height - 80);
+
+    const targetOutRatio = exercise.metrics.targetOutRatio ?? 0.9;
+    const closeOutRatio = exercise.metrics.closeOutRatio ?? 0.55;
+    const outerLeftX = clamp(shoulderMidX - targetOutRatio * shoulderScalePx, 20, shoulderMidX - 36);
+    const outerRightX = clamp(
+      shoulderMidX + targetOutRatio * shoulderScalePx,
+      shoulderMidX + 36,
+      width - 20,
+    );
+    const innerLeftX = clamp(shoulderMidX - closeOutRatio * shoulderScalePx, 28, shoulderMidX - 18);
+    const innerRightX = clamp(
+      shoulderMidX + closeOutRatio * shoulderScalePx,
+      shoulderMidX + 18,
+      width - 28,
+    );
+
+    const isOpen = exercise.phase === "open";
+    const isQualified = (exercise.metrics.qualified ?? 0) >= 1;
+    const wantsClose =
+      exercise.phase === "awaiting-close" ||
+      exercise.phase === "closing" ||
+      (isOpen && isQualified);
+
+    ctx.save();
+    if (exercise.phase === "awaiting-close") {
+      ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
+      ctx.fillRect(innerLeftX, bandTop, innerRightX - innerLeftX, bandBottom - bandTop);
+      ctx.setLineDash([6, 5]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#38BDF8";
+      ctx.strokeRect(innerLeftX, bandTop, innerRightX - innerLeftX, bandBottom - bandTop);
+      ctx.setLineDash([]);
+      drawGuideLineTag(
+        ctx,
+        shoulderMidX - 42,
+        bandTop,
+        "双手合拢起手",
+        "#38BDF8",
+        width,
+        "left",
+      );
+      ctx.restore();
+      return;
+    }
+
+    // Outer W-shape target lines (both left and right).
+    const outerColor = isOpen
+      ? "#2EE6A6"
+      : wantsClose
+        ? "rgba(46, 230, 166, 0.45)"
+        : `rgba(255, 184, 77, ${(0.72 + pulse * 0.24).toFixed(3)})`;
+    ctx.setLineDash([7, 5]);
+    ctx.lineWidth = isOpen ? 2.6 : 2;
+    ctx.strokeStyle = outerColor;
+    ctx.beginPath();
+    ctx.moveTo(outerLeftX, bandTop);
+    ctx.lineTo(outerLeftX, bandBottom);
+    ctx.moveTo(outerRightX, bandTop);
+    ctx.lineTo(outerRightX, bandBottom);
+    ctx.stroke();
+
+    if (wantsClose) {
+      ctx.fillStyle = "rgba(34, 211, 238, 0.14)";
+      ctx.fillRect(innerLeftX, bandTop, innerRightX - innerLeftX, bandBottom - bandTop);
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = `rgba(34, 211, 238, ${(0.78 + pulse * 0.22).toFixed(3)})`;
+      ctx.strokeRect(innerLeftX, bandTop, innerRightX - innerLeftX, bandBottom - bandTop);
+      ctx.setLineDash([]);
+      drawGuideLineTag(
+        ctx,
+        shoulderMidX - 38,
+        bandTop,
+        "收拢回胸前",
+        "#22D3EE",
+        width,
+        "left",
+      );
+    } else {
+      ctx.setLineDash([]);
+      drawGuideLineTag(
+        ctx,
+        outerLeftX,
+        bandTop,
+        isOpen ? "扩胸到位 ✓" : "向外扩胸",
+        isOpen ? "#2EE6A6" : "#FFB84D",
+        width,
+        "left",
+      );
+      drawGuideLineTag(
+        ctx,
+        outerRightX,
+        bandTop,
+        isOpen ? "扩胸到位 ✓" : "向外扩胸",
+        isOpen ? "#2EE6A6" : "#FFB84D",
+        width,
+        "right",
+      );
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (exercise.exerciseId === "side-bend") {
+    const leftShoulder = landmarks[POSE_INDEX.LEFT_SHOULDER];
+    const rightShoulder = landmarks[POSE_INDEX.RIGHT_SHOULDER];
+    if (
+      !leftShoulder ||
+      !rightShoulder ||
+      exercise.phase === "calibrating" ||
+      exercise.phase === "framing"
+    ) {
+      return;
+    }
+
+    const ls = projectPoint(leftShoulder);
+    const rs = projectPoint(rightShoulder);
+    const shoulderMidX = (ls.x + rs.x) / 2;
+    const shoulderMidY = (ls.y + rs.y) / 2;
+    const shoulderScalePx = Math.max(40, Math.hypot(rs.x - ls.x, rs.y - ls.y));
+    const targetDir = (exercise.metrics.targetSide ?? -1) < 0 ? -1 : 1;
+    const isHolding = exercise.phase === "holding";
+    const isReturning =
+      exercise.phase === "returning" ||
+      (isHolding && (exercise.metrics.qualified ?? 0) >= 1);
+    const arcRadius = clamp(shoulderScalePx * 0.68, 48, 86);
+    const arcCenterX = shoulderMidX;
+    const arcCenterY = clamp(shoulderMidY - shoulderScalePx * 0.12, 92, height - 110);
+
+    ctx.save();
+    const arcColor = isReturning
+      ? "#22D3EE"
+      : isHolding
+        ? "#2EE6A6"
+        : `rgba(255, 184, 77, ${(0.75 + pulse * 0.25).toFixed(3)})`;
+    const startAngle = -Math.PI / 2;
+    const endAngle =
+      targetDir < 0 ? -Math.PI / 2 - 0.85 : -Math.PI / 2 + 0.85;
+
+    ctx.beginPath();
+    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = arcColor;
+    ctx.arc(arcCenterX, arcCenterY, arcRadius, startAngle, endAngle, targetDir < 0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const tipX = arcCenterX + Math.cos(endAngle) * arcRadius;
+    const tipY = arcCenterY + Math.sin(endAngle) * arcRadius;
+    const tangent = endAngle + (targetDir < 0 ? -Math.PI / 2 : Math.PI / 2);
+    ctx.fillStyle = arcColor;
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(
+      tipX - Math.cos(tangent - 0.5) * 10,
+      tipY - Math.sin(tangent - 0.5) * 10,
+    );
+    ctx.lineTo(
+      tipX - Math.cos(tangent + 0.5) * 10,
+      tipY - Math.sin(tangent + 0.5) * 10,
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    const bendVal = Math.round(Math.max(0, exercise.metrics.towardTargetBend ?? 0));
+    const targetBend = Math.round(exercise.metrics.targetBendDeg ?? 12);
+    const arcTag = isReturning
+      ? "回正换边"
+      : isHolding
+        ? "拉伸到位 ✓"
+        : targetDir < 0
+          ? `← 向左侧弯 ${bendVal}°/${targetBend}°`
+          : `向右侧弯 → ${bendVal}°/${targetBend}°`;
+    drawGuideLineTag(
+      ctx,
+      arcCenterX - 54,
+      clamp(arcCenterY - arcRadius - 12, 54, height - 110),
+      arcTag,
+      arcColor,
+      width,
+      "left",
+    );
+
+    if ((exercise.metrics.armRaised ?? 0) < 1 && !isReturning) {
+      const cueX =
+        targetDir < 0
+          ? Math.min(width - 24, shoulderMidX + shoulderScalePx * 0.72)
+          : Math.max(24, shoulderMidX - shoulderScalePx * 0.72);
+      const cueY = clamp(arcCenterY - arcRadius * 0.65, 62, height - 120);
+      drawGuideLineTag(
+        ctx,
+        cueX,
+        cueY,
+        targetDir < 0 ? "↑ 举起右手臂" : "↑ 举起左手臂",
+        "#FFB84D",
+        width,
+        targetDir < 0 ? "right" : "left",
+      );
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (exercise.exerciseId === "neck-tilt") {
+    const leftShoulder = landmarks[POSE_INDEX.LEFT_SHOULDER];
+    const rightShoulder = landmarks[POSE_INDEX.RIGHT_SHOULDER];
+    if (!leftShoulder || !rightShoulder) {
+      return;
+    }
+    const ls = projectPoint(leftShoulder);
+    const rs = projectPoint(rightShoulder);
+
+    if (exercise.guidance === "neck-tilt-keep-shoulders") {
+      const shoulderMidY = (ls.y + rs.y) / 2;
+      const bandLeft = Math.max(16, Math.min(ls.x, rs.x) - 28);
+      const bandRight = Math.min(width - 16, Math.max(ls.x, rs.x) + 28);
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = "#FF6B4A";
+      ctx.beginPath();
+      ctx.moveTo(bandLeft, shoulderMidY);
+      ctx.lineTo(bandRight, shoulderMidY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawGuideLineTag(
+        ctx,
+        (bandLeft + bandRight) / 2 - 36,
+        shoulderMidY - 18,
+        "双肩放平",
+        "#FF6B4A",
+        width,
+        "left",
+      );
+      ctx.restore();
+      return;
+    }
+
+    if (exercise.phase === "calibrating" || exercise.phase === "framing") {
+      return;
+    }
+
+    const shoulderMidX = (ls.x + rs.x) / 2;
+    const shoulderMidY = (ls.y + rs.y) / 2;
+    const shoulderScalePx = Math.max(40, Math.hypot(rs.x - ls.x, rs.y - ls.y));
+    const nose = landmarks[POSE_INDEX.NOSE];
+    const headPt =
+      nose && getVisibility(nose) > MIN_DRAW_VISIBILITY
+        ? projectPoint(nose)
+        : { x: shoulderMidX, y: shoulderMidY - shoulderScalePx * 0.48 };
+
+    const arcCx = headPt.x;
+    const arcCy = clamp(headPt.y - shoulderScalePx * 0.1, 96, height - 110);
+    const arcR = clamp(shoulderScalePx * 0.45, 36, 62);
+    const targetDir = (exercise.metrics.targetSide ?? -1) < 0 ? -1 : 1;
+    const targetRollDeg = exercise.metrics.targetRollDeg ?? 15;
+    const neckRollDeg = clamp(exercise.metrics.neckRollDeg ?? 0, -35, 35);
+    const isHolding = exercise.phase === "holding";
+    const isReturning =
+      exercise.phase === "returning" ||
+      (isHolding && (exercise.metrics.qualified ?? 0) >= 1);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(arcCx, arcCy, arcR, -Math.PI / 2 - Math.PI / 3, -Math.PI / 2 + Math.PI / 3);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+    ctx.stroke();
+
+    const wedgeCenter = -Math.PI / 2 + (targetDir * targetRollDeg * Math.PI) / 180;
+    const wedgeHalf = (10 * Math.PI) / 180;
+    const wedgeColor = isReturning
+      ? "#22D3EE"
+      : isHolding
+        ? "#2EE6A6"
+        : `rgba(255, 184, 77, ${(0.8 + pulse * 0.2).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(arcCx, arcCy, arcR, wedgeCenter - wedgeHalf, wedgeCenter + wedgeHalf);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = wedgeColor;
+    ctx.stroke();
+
+    const needleAngle = -Math.PI / 2 + (neckRollDeg * Math.PI) / 180;
+    const nx = arcCx + Math.cos(needleAngle) * (arcR + 6);
+    const ny = arcCy + Math.sin(needleAngle) * (arcR + 6);
+    ctx.beginPath();
+    ctx.moveTo(arcCx, arcCy);
+    ctx.lineTo(nx, ny);
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = palette.stroke;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(nx, ny, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = palette.stroke;
+    ctx.fill();
+
+    const rollLabel = isReturning
+      ? "回正换边"
+      : isHolding
+        ? "拉伸到位 ✓"
+        : targetDir < 0
+          ? "向左歪头"
+          : "向右歪头";
+    drawGuideLineTag(
+      ctx,
+      arcCx - 36,
+      clamp(arcCy - arcR - 14, 52, height - 120),
+      rollLabel,
+      wedgeColor,
+      width,
+      "left",
+    );
+
+    ctx.restore();
+    return;
+  }
+
+  if (exercise.exerciseId === "punch-bag") {
+    const leftShoulder = landmarks[POSE_INDEX.LEFT_SHOULDER];
+    const rightShoulder = landmarks[POSE_INDEX.RIGHT_SHOULDER];
+    if (!leftShoulder || !rightShoulder) {
+      return;
+    }
+
+    const ls = projectPoint(leftShoulder);
+    const rs = projectPoint(rightShoulder);
+    const shoulderMidX = (ls.x + rs.x) / 2;
+    const shoulderMidY = (ls.y + rs.y) / 2;
+    const shoulderScalePx = Math.max(46, Math.hypot(rs.x - ls.x, rs.y - ls.y));
+
+    const isCompact = height < 380 || width < 460;
+    const bagAnchorX = clamp(shoulderMidX, width * 0.28, width * 0.66);
+    const chainTopY = isCompact ? 40 : 46;
+    const bagW = clamp(shoulderScalePx * 0.52, 52, 86);
+    const bagH = clamp(height * 0.34, 114, 170);
+    const bagTopY = clamp(
+      shoulderMidY - bagH * 0.44,
+      chainTopY + 18,
+      Math.max(chainTopY + 24, height - bagH - 90),
+    );
+    const bagCenterDist = bagTopY - chainTopY + bagH * 0.5;
+
+    const hitElapsed =
+      exerciseVisual && exerciseVisual.bagHitAtMs > 0
+        ? Math.max(0, nowMs - exerciseVisual.bagHitAtMs)
+        : -1;
+    let swingAngle = 0;
+    let squash = 0;
+    if (hitElapsed >= 0 && hitElapsed < 900) {
+      const s = hitElapsed / 1000;
+      const hitDir = exerciseVisual?.bagHitDir ?? 1;
+      // In Canvas 2D, positive rotation moves a hanging (+y) point left (-x),
+      // so negate hitDir to recoil the bag away from the punching fist.
+      swingAngle = -hitDir * 0.34 * Math.exp(-4.2 * s) * Math.sin(13 * s + 0.35);
+      if (hitElapsed < 220) {
+        squash = Math.sin((hitElapsed / 220) * Math.PI) * 0.13;
+      }
+    }
+
+    const targetIsLeft = (exercise.metrics.targetHand ?? -1) < 0;
+    const targetShoulderPt = targetIsLeft ? ls : rs;
+    const targetOnScreenLeft = targetShoulderPt.x <= shoulderMidX;
+    const wrongHand = (exercise.metrics.wrongHand ?? 0) >= 1;
+    const isGuardWait =
+      exercise.phase === "awaiting-guard" || exercise.phase === "framing";
+    const punchProgress = clamp(exercise.metrics.punchProgress ?? 0, 0, 1);
+
+    ctx.save();
+
+    // Pivot at ceiling chain anchor so bag & chains swing realistically together.
+    ctx.translate(bagAnchorX, chainTopY);
+    ctx.rotate(swingAngle);
+
+    // Ceiling mount ring.
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
+    ctx.fill();
+
+    // Metallic chain links down to bag top.
+    const chainBottomY = bagTopY - chainTopY;
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.78)";
+    ctx.lineWidth = 2.2;
+    const linkStep = 9;
+    for (let ly = 4; ly < chainBottomY - 4; ly += linkStep) {
+      ctx.beginPath();
+      ctx.ellipse(0, ly + 3.5, 2.8, 4.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // V-straps from chain hook to bag crown.
+    ctx.beginPath();
+    ctx.moveTo(0, chainBottomY - 6);
+    ctx.lineTo(-bagW * 0.28, chainBottomY + 4);
+    ctx.moveTo(0, chainBottomY - 6);
+    ctx.lineTo(bagW * 0.28, chainBottomY + 4);
+    ctx.strokeStyle = "rgba(203, 213, 225, 0.85)";
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Apply impact squash & stretch around bag center.
+    ctx.save();
+    ctx.translate(0, bagCenterDist);
+    ctx.scale(1 - squash * 0.65, 1 + squash * 0.45);
+
+    const halfW = bagW / 2;
+    const halfH = bagH / 2;
+
+    // Translucent glossy leather heavy bag body.
+    const bodyGrad = ctx.createLinearGradient(-halfW, 0, halfW, 0);
+    bodyGrad.addColorStop(0, "rgba(15, 23, 42, 0.84)");
+    bodyGrad.addColorStop(0.28, "rgba(42, 52, 74, 0.84)");
+    bodyGrad.addColorStop(0.55, "rgba(22, 29, 45, 0.86)");
+    bodyGrad.addColorStop(1, "rgba(10, 14, 23, 0.9)");
+
+    drawRoundedRectPath(ctx, -halfW, -halfH, bagW, bagH, Math.min(20, bagW * 0.34));
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    ctx.lineWidth = wrongHand ? 2.4 : 1.8;
+    ctx.strokeStyle = wrongHand
+      ? "#FF6B4A"
+      : hitElapsed >= 0 && hitElapsed < 240
+        ? "#2EE6A6"
+        : "rgba(255, 107, 74, 0.68)";
+    ctx.stroke();
+
+    // Specular left-side leather sheen.
+    drawRoundedRectPath(
+      ctx,
+      -halfW + 7,
+      -halfH + 14,
+      Math.max(6, bagW * 0.14),
+      bagH - 28,
+      999,
+    );
+    ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+    ctx.fill();
+
+    // Coral / amber heavy-bag accent stripes.
+    ctx.fillStyle = "rgba(255, 107, 74, 0.72)";
+    ctx.fillRect(-halfW + 3, -halfH + 18, bagW - 6, 5);
+    ctx.fillStyle = "rgba(255, 184, 77, 0.68)";
+    ctx.fillRect(-halfW + 3, halfH - 23, bagW - 6, 5);
+
+    // Center bullseye target reticle.
+    const reticleR = Math.min(bagW * 0.32, 22);
+    const reticleColor = isGuardWait
+      ? "#38BDF8"
+      : wrongHand
+        ? "#FF6B4A"
+        : hitElapsed >= 0 && hitElapsed < 240
+          ? "#2EE6A6"
+          : punchProgress >= 0.65
+            ? "#2EE6A6"
+            : "#FF6B4A";
+
+    ctx.beginPath();
+    ctx.arc(0, 0, reticleR + pulse * 4, 0, Math.PI * 2);
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = reticleColor;
+    ctx.globalAlpha = 0.45 + pulse * 0.35;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, reticleR * 0.62, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255, 107, 74, 0.2)";
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = reticleColor;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fill();
+
+    // Target hand badge on the reticle.
+    const reticleText =
+      exercise.phase === "awaiting-guard"
+        ? "护架激活"
+        : exercise.phase === "retracting"
+          ? "收拳回防"
+          : wrongHand
+            ? targetIsLeft
+              ? "改出左拳"
+              : "改出右拳"
+            : targetIsLeft
+              ? targetOnScreenLeft
+                ? "← 左拳"
+                : "左拳 →"
+              : targetOnScreenLeft
+                ? "← 右拳"
+                : "右拳 →";
+
+    ctx.font = `800 ${isCompact ? 10 : 11}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+    const badgeW = Math.max(54, ctx.measureText(reticleText).width + 16);
+    const badgeH = 21;
+    const badgeY = reticleR + 10;
+    drawRoundedRectPath(ctx, -badgeW / 2, badgeY, badgeW, badgeH, 999);
+    ctx.fillStyle = "rgba(13, 16, 24, 0.9)";
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = reticleColor;
+    ctx.stroke();
+
+    ctx.fillStyle = reticleColor;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(reticleText, 0, badgeY + badgeH / 2 + 0.5);
+
+    // Impact burst shockwave + sparks + combo counter pill on hit!
+    if (hitElapsed >= 0 && hitElapsed < 420) {
+      const k = hitElapsed / 420;
+      const alpha = Math.max(0, 1 - k);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(0, 0, reticleR + k * 56, 0, Math.PI * 2);
+      ctx.lineWidth = 4 * (1 - k * 0.7);
+      ctx.strokeStyle = "#FFB84D";
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, reticleR * 0.6 + k * 34, 0, Math.PI * 2);
+      ctx.lineWidth = 2.5 * (1 - k * 0.6);
+      ctx.strokeStyle = "#2EE6A6";
+      ctx.stroke();
+
+      const sparkCount = 10;
+      for (let i = 0; i < sparkCount; i += 1) {
+        const ang = (i / sparkCount) * Math.PI * 2 + 0.25;
+        const r1 = reticleR * 0.7 + k * 22;
+        const r2 = reticleR * 0.9 + k * 58;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
+        ctx.lineTo(Math.cos(ang) * r2, Math.sin(ang) * r2);
+        ctx.lineWidth = 2.6 * (1 - k * 0.5);
+        ctx.strokeStyle = i % 2 === 0 ? "#FFB84D" : "#FF6B4A";
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      if (exerciseVisual && exerciseVisual.bagCombo > 0) {
+        const comboText = `COMBO x${exerciseVisual.bagCombo}`;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, alpha * 1.4);
+        ctx.font = '800 12px ui-monospace, SFMono-Regular, Menlo, sans-serif';
+        const cw = ctx.measureText(comboText).width + 18;
+        const ch = 22;
+        const cy = -halfH - 18 - k * 10;
+        drawRoundedRectPath(ctx, -cw / 2, cy - ch / 2, cw, ch, 999);
+        ctx.fillStyle = "rgba(13, 16, 24, 0.92)";
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#FFB84D";
+        ctx.stroke();
+        ctx.fillStyle = "#FFB84D";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(comboText, 0, cy + 0.5);
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+}
+
+function drawGuideLineTag(
+  ctx: CanvasRenderingContext2D,
+  anchorX: number,
+  y: number,
+  label: string,
+  color: string,
+  canvasWidth: number,
+  align: "left" | "right" = "left",
+): void {
+  ctx.save();
+  ctx.font = '700 10.5px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  const textW = ctx.measureText(label).width;
+  const pillW = textW + 14;
+  const pillH = 19;
+  const rawX = align === "right" ? anchorX - pillW : anchorX;
+  const x = clamp(rawX, 12, Math.max(12, canvasWidth - pillW - 12));
+  const top = y - pillH / 2;
+
+  drawRoundedRectPath(ctx, x, top, pillW, pillH, 999);
+  ctx.fillStyle = "rgba(13, 16, 24, 0.88)";
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + pillW / 2, y + 0.5);
+  ctx.restore();
+}
+
+function drawDirectionChevron(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  direction: "up" | "down",
+  color: string,
+): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const sign = direction === "up" ? 1 : -1;
+  ctx.beginPath();
+  ctx.moveTo(x - 7, y + sign * 4);
+  ctx.lineTo(x, y - sign * 4);
+  ctx.lineTo(x + 7, y + sign * 4);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawExerciseCoachHud(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  visual: ExerciseOverlayVisualState | undefined,
+  nowMs: number,
+): void {
+  const isCompact = height < 380 || width < 460;
+
+  // 1. Subtle inset stage border colored by live state.
+  ctx.save();
+  ctx.strokeStyle = palette.stroke;
+  ctx.globalAlpha = palette.borderAlpha;
+  ctx.lineWidth = 3;
+  drawRoundedRectPath(ctx, 2, 2, width - 4, height - 4, 16);
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Centered dashed framing silhouette when pose is missing / framing failed.
+  if (exercise.phase === "framing" && exercise.guidance === "no-pose") {
+    drawCenterFramingGuide(ctx, width, height, exercise.exerciseId, palette.stroke, nowMs);
+  }
+
+  // 3. Top-center step checklist pill bar.
+  const topBarY = isCompact ? 8 : 12;
+  const topBarH = isCompact ? 28 : 32;
+  drawExerciseStepBar(ctx, width, topBarY, topBarH, exercise, tone, palette, isCompact);
+
+  // 4. Top-right virtual reference figure box ("虚拟小人参考框").
+  const cardW = isCompact ? 104 : 126;
+  const cardH = isCompact ? 132 : 154;
+  const cardX = width - cardW - (isCompact ? 8 : 12);
+  const cardY = width < 560 ? topBarY + topBarH + 8 : topBarY;
+  drawVirtualPoseGuideCard(
+    ctx,
+    cardX,
+    cardY,
+    cardW,
+    cardH,
+    exercise,
+    tone,
+    palette,
+    nowMs,
+  );
+
+  // 5. Floating rep-completion toast.
+  if (visual?.toastText) {
+    const elapsed = nowMs - visual.toastAtMs;
+    if (elapsed >= 0 && elapsed < REP_TOAST_DURATION_MS) {
+      const fadeOut =
+        elapsed > REP_TOAST_DURATION_MS - 260
+          ? Math.max(0, (REP_TOAST_DURATION_MS - elapsed) / 260)
+          : 1;
+      const rise = Math.min(1, elapsed / 220) * 5;
+      drawRecognitionToast(
+        ctx,
+        width * 0.5,
+        topBarY + topBarH + 22 - rise,
+        visual.toastText,
+        fadeOut,
+        isCompact,
+      );
+    }
+  }
+}
+
+interface ExerciseStepSpec {
+  readonly labels: readonly [string, string, string];
+  readonly activeIndex: number; // -1 = calibrating/framing, 0/1/2 = step index
+  readonly badgeText: string;
+}
+
+function getExerciseStepSpec(exercise: ExerciseOverlayContext): ExerciseStepSpec {
+  if (exercise.exerciseId === "shoulder-shrug") {
+    const labels: readonly [string, string, string] = ["1 耸起", "2 停顿", "3 落下"];
+    if (exercise.phase === "framing") {
+      return {
+        labels,
+        activeIndex: -1,
+        badgeText:
+          exercise.guidance === "relax-arms"
+            ? "放下手臂"
+            : exercise.guidance === "keep-head"
+              ? "保持头正"
+              : "调整机位",
+      };
+    }
+    if (exercise.phase === "calibrating") {
+      return { labels, activeIndex: -1, badgeText: "校准中" };
+    }
+    if (exercise.phase === "ready") {
+      return { labels, activeIndex: 0, badgeText: "向上耸肩" };
+    }
+    if (exercise.phase === "up") {
+      const qualified = (exercise.metrics.qualified ?? 0) >= 1;
+      return {
+        labels,
+        activeIndex: qualified ? 2 : 1,
+        badgeText: qualified ? "放松落下" : "保持到位 ✓",
+      };
+    }
+    return { labels, activeIndex: 2, badgeText: "放松落下" };
+  }
+
+  if (exercise.exerciseId === "overhead-reach") {
+    const labels: readonly [string, string, string] = ["1 举过耳", "2 停 1 秒", "3 放下"];
+    if (exercise.phase === "framing") {
+      return { labels, activeIndex: -1, badgeText: "调整机位" };
+    }
+    if (exercise.phase === "awaiting-rest") {
+      return { labels, activeIndex: -1, badgeText: "准备起手" };
+    }
+    if (exercise.phase === "holding") {
+      return { labels, activeIndex: 1, badgeText: "顶峰保持 ✓" };
+    }
+    if (exercise.phase === "lowering" && (exercise.metrics.qualified ?? 0) >= 1) {
+      return { labels, activeIndex: 2, badgeText: "慢慢放下" };
+    }
+    return { labels, activeIndex: 0, badgeText: "举过头顶" };
+  }
+
+  if (exercise.exerciseId === "chest-open") {
+    const labels: readonly [string, string, string] = ["胸前合拢", "W 字扩胸", "收拢回位"];
+    if (exercise.phase === "framing") {
+      return {
+        labels,
+        activeIndex: -1,
+        badgeText: exercise.guidance === "chest-lift-arms" ? "抬臂至胸前" : "调整机位",
+      };
+    }
+    if (exercise.phase === "awaiting-close") {
+      return { labels, activeIndex: 0, badgeText: "胸前起手" };
+    }
+    if (exercise.phase === "open") {
+      const qualified = (exercise.metrics.qualified ?? 0) >= 1;
+      return {
+        labels,
+        activeIndex: qualified ? 2 : 1,
+        badgeText: qualified ? "收拢回位" : "扩胸到位 ✓",
+      };
+    }
+    if (exercise.phase === "closing") {
+      return { labels, activeIndex: 2, badgeText: "收拢回位" };
+    }
+    return { labels, activeIndex: 1, badgeText: "W 字扩胸" };
+  }
+
+  if (exercise.exerciseId === "side-bend") {
+    const labels: readonly [string, string, string] = ["举臂就绪", "侧弯保持", "回正换边"];
+    const targetLabel = (exercise.metrics.targetSide ?? -1) < 0 ? "向左侧弯" : "向右侧弯";
+    if (exercise.phase === "framing") {
+      return { labels, activeIndex: -1, badgeText: "露出头肩臂" };
+    }
+    if (exercise.phase === "calibrating") {
+      return { labels, activeIndex: -1, badgeText: "坐正校准" };
+    }
+    if (exercise.phase === "holding") {
+      const qualified = (exercise.metrics.qualified ?? 0) >= 1;
+      return {
+        labels,
+        activeIndex: qualified ? 2 : 1,
+        badgeText: qualified ? "回正换边" : "保持拉伸",
+      };
+    }
+    if (exercise.phase === "returning") {
+      return { labels, activeIndex: 2, badgeText: "回正换边" };
+    }
+    if (
+      exercise.guidance !== "side-bend-wrong-side" &&
+      (exercise.metrics.armRaised ?? 0) < 1
+    ) {
+      return { labels, activeIndex: 0, badgeText: "先举外侧臂" };
+    }
+    return { labels, activeIndex: 1, badgeText: targetLabel };
+  }
+
+  if (exercise.exerciseId === "neck-tilt") {
+    const labels: readonly [string, string, string] = ["头肩回正", "侧歪保持", "回正换边"];
+    const targetLabel = (exercise.metrics.targetSide ?? -1) < 0 ? "向左歪头" : "向右歪头";
+    if (exercise.phase === "framing") {
+      return {
+        labels,
+        activeIndex: -1,
+        badgeText:
+          exercise.guidance === "neck-tilt-keep-shoulders" ? "双肩放平" : "露出头与肩",
+      };
+    }
+    if (exercise.phase === "calibrating") {
+      return { labels, activeIndex: -1, badgeText: "坐正校准" };
+    }
+    if (exercise.phase === "holding") {
+      const qualified = (exercise.metrics.qualified ?? 0) >= 1;
+      return {
+        labels,
+        activeIndex: qualified ? 2 : 1,
+        badgeText: qualified ? "回正换边" : "保持拉伸",
+      };
+    }
+    if (exercise.phase === "returning") {
+      return { labels, activeIndex: 2, badgeText: "回正换边" };
+    }
+    return { labels, activeIndex: 1, badgeText: targetLabel };
+  }
+
+  if (exercise.exerciseId === "punch-bag") {
+    const labels: readonly [string, string, string] = ["双拳护架", "交替出拳", "收拳连击"];
+    const targetLeft = (exercise.metrics.targetHand ?? -1) < 0;
+    if (exercise.phase === "framing") {
+      return {
+        labels,
+        activeIndex: -1,
+        badgeText:
+          exercise.guidance === "punch-guard-up" ? "抬拳护胸" : "露出头肩拳",
+      };
+    }
+    if (exercise.phase === "awaiting-guard") {
+      return { labels, activeIndex: 0, badgeText: "双拳护架" };
+    }
+    if (exercise.phase === "retracting") {
+      return { labels, activeIndex: 2, badgeText: "收拳回防" };
+    }
+    if ((exercise.metrics.wrongHand ?? 0) >= 1) {
+      return {
+        labels,
+        activeIndex: 1,
+        badgeText: targetLeft ? "改出左拳" : "改出右拳",
+      };
+    }
+    return {
+      labels,
+      activeIndex: 1,
+      badgeText: targetLeft ? "左拳出击" : "右拳出击",
+    };
+  }
+
+  const labels: readonly [string, string, string] = ["1 下蹲", "2 蹲底", "3 站直"];
+  if (exercise.phase === "framing") {
+    const missingHips = (exercise.metrics.missingHips ?? 0) >= 1;
+    const missingKnees = (exercise.metrics.missingKnees ?? 0) >= 1;
+    return {
+      labels,
+      activeIndex: -1,
+      badgeText: !missingHips && missingKnees ? "露出膝盖" : "露出肩髋膝",
+    };
+  }
+  if (exercise.phase === "calibrating") {
+    return { labels, activeIndex: -1, badgeText: "站直校准" };
+  }
+  if (exercise.phase === "bottom") {
+    return { labels, activeIndex: 1, badgeText: "蹲底到位 ✓" };
+  }
+  if (exercise.phase === "ascending" && (exercise.metrics.reachedBottom ?? 0) >= 1) {
+    return { labels, activeIndex: 2, badgeText: "起身站直" };
+  }
+  return { labels, activeIndex: 0, badgeText: "屈髋下蹲" };
+}
+
+function drawExerciseStepBar(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  topY: number,
+  barH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  isCompact: boolean,
+): void {
+  const spec = getExerciseStepSpec(exercise);
+  const chipW = isCompact ? 56 : 68;
+  const chipGap = 6;
+  const padX = 10;
+  const totalW = padX * 2 + spec.labels.length * chipW + (spec.labels.length - 1) * chipGap;
+  const startX = Math.max(8, (width - totalW) / 2);
+
+  ctx.save();
+  drawRoundedRectPath(ctx, startX, topY, totalW, barH, 999);
+  ctx.fillStyle = "rgba(13, 16, 24, 0.82)";
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle =
+    tone === "warning" || tone === "success"
+      ? palette.stroke
+      : "rgba(255, 255, 255, 0.14)";
+  ctx.stroke();
+
+  let x = startX + padX;
+  const chipH = isCompact ? 20 : 22;
+  const chipY = topY + (barH - chipH) / 2;
+
+  for (let i = 0; i < spec.labels.length; i += 1) {
+    const label = spec.labels[i]!;
+    const isActive = spec.activeIndex === i;
+    const isPassed = spec.activeIndex > i;
+
+    drawRoundedRectPath(ctx, x, chipY, chipW, chipH, 999);
+    if (isActive) {
+      ctx.fillStyle = palette.softFill;
+      ctx.strokeStyle = palette.stroke;
+    } else if (isPassed) {
+      ctx.fillStyle = "rgba(46, 230, 166, 0.14)";
+      ctx.strokeStyle = "rgba(46, 230, 166, 0.55)";
+    } else {
+      ctx.fillStyle = "rgba(148, 163, 184, 0.08)";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+    }
+    ctx.lineWidth = 1.2;
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isActive
+      ? palette.stroke
+      : isPassed
+        ? "#2EE6A6"
+        : "rgba(226, 232, 240, 0.6)";
+    ctx.font = `700 ${isCompact ? 10 : 11}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(isPassed ? `${label} ✓` : label, x + chipW / 2, chipY + chipH / 2 + 0.5);
+
+    x += chipW + chipGap;
+  }
+
+  ctx.restore();
+}
+
+function drawVirtualPoseGuideCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  nowMs: number,
+): void {
+  const spec = getExerciseStepSpec(exercise);
+  const pulse = 0.5 + 0.5 * Math.sin(nowMs / 210);
+
+  ctx.save();
+
+  // Glass container card.
+  drawRoundedRectPath(ctx, x, y, w, h, 14);
+  ctx.fillStyle = "rgba(13, 16, 24, 0.84)";
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = palette.stroke;
+  ctx.stroke();
+
+  // Header status badge inside card.
+  const headerH = 22;
+  drawRoundedRectPath(ctx, x + 7, y + 7, w - 14, headerH, 999);
+  ctx.fillStyle = palette.softFill;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = palette.stroke;
+  ctx.stroke();
+
+  ctx.fillStyle = palette.stroke;
+  ctx.font = `700 ${w < 115 ? 10 : 11}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(spec.badgeText, x + w / 2, y + 7 + headerH / 2 + 0.5);
+
+  // Inner silhouette stage box.
+  const stageX = x + 9;
+  const stageY = y + 34;
+  const stageW = w - 18;
+  const stageH = h - 64;
+  drawRoundedRectPath(ctx, stageX, stageY, stageW, stageH, 10);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.62)";
+  ctx.fill();
+  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const figCx = stageX + stageW * 0.5;
+
+  if (exercise.exerciseId === "shoulder-shrug") {
+    drawVirtualShrugFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  } else if (exercise.exerciseId === "overhead-reach") {
+    drawVirtualReachFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      palette,
+      nowMs,
+    );
+  } else if (exercise.exerciseId === "chest-open") {
+    drawVirtualChestOpenFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  } else if (exercise.exerciseId === "side-bend") {
+    drawVirtualSideBendFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  } else if (exercise.exerciseId === "neck-tilt") {
+    drawVirtualNeckTiltFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  } else if (exercise.exerciseId === "punch-bag") {
+    drawVirtualPunchBagFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  } else {
+    drawVirtualSquatFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  }
+
+  // Footer live meter bar + percentage/state caption.
+  const meterX = x + 10;
+  const meterY = y + h - 22;
+  const meterW = w - 20;
+  const meterH = 5;
+  const isHoldActive =
+    (exercise.phase === "up" ||
+      exercise.phase === "open" ||
+      exercise.phase === "holding") &&
+    (exercise.metrics.qualified ?? 0) < 1;
+  const meterValue =
+    exercise.phase === "calibrating" ||
+    exercise.phase === "awaiting-close" ||
+    exercise.phase === "awaiting-guard"
+      ? clamp(exercise.metrics.calibrationProgress ?? 0, 0, 1)
+      : isHoldActive
+        ? clamp(exercise.metrics.holdProgress ?? 0.3, 0, 1)
+        : clamp(
+            exercise.exerciseId === "squat"
+              ? (exercise.metrics.depthRatio ?? exercise.progress)
+              : exercise.exerciseId === "chest-open"
+                ? (exercise.metrics.openRatio ?? exercise.progress)
+                : exercise.exerciseId === "side-bend"
+                  ? (exercise.metrics.towardTargetBend ?? 0) /
+                    Math.max(1, exercise.metrics.targetBendDeg ?? 12)
+                  : exercise.exerciseId === "neck-tilt"
+                    ? (exercise.metrics.towardTargetRoll ?? 0) /
+                      Math.max(1, exercise.metrics.targetRollDeg ?? 15)
+                    : exercise.exerciseId === "punch-bag"
+                      ? (exercise.metrics.punchProgress ?? exercise.progress)
+                      : exercise.progress,
+            0,
+            1,
+          );
+
+  drawRoundedRectPath(ctx, meterX, meterY, meterW, meterH, 999);
+  ctx.fillStyle = "rgba(148, 163, 184, 0.22)";
+  ctx.fill();
+  if (meterValue > 0.02) {
+    drawRoundedRectPath(ctx, meterX, meterY, Math.max(6, meterW * meterValue), meterH, 999);
+    ctx.fillStyle = palette.stroke;
+    ctx.fill();
+  }
+
+  const punchHandText = (exercise.metrics.targetHand ?? -1) < 0 ? "左拳" : "右拳";
+  const caption =
+    exercise.phase === "calibrating"
+      ? `校准 ${Math.round(meterValue * 100)}%`
+      : exercise.phase === "awaiting-close"
+        ? `合拢起手 ${Math.round(meterValue * 100)}%`
+        : exercise.phase === "awaiting-guard"
+          ? `护架激活 ${Math.round(meterValue * 100)}%`
+          : exercise.phase === "framing"
+            ? "先对齐参考框"
+            : exercise.exerciseId === "punch-bag"
+              ? exercise.phase === "retracting"
+                ? "收拳回防"
+                : `${punchHandText} · ${exercise.reps}/${exercise.targetReps}拳`
+              : tone === "return"
+                ? exercise.exerciseId === "squat"
+                  ? "站直回位 +1"
+                  : exercise.exerciseId === "chest-open"
+                    ? "收拢回位"
+                    : exercise.exerciseId === "side-bend" ||
+                        exercise.exerciseId === "neck-tilt"
+                      ? "回正换边"
+                      : "落回基线 +1"
+                : tone === "success"
+                  ? isHoldActive
+                    ? `保持住 ${Math.round(meterValue * 100)}%`
+                    : "动作到位 ✓"
+                  : exercise.exerciseId === "chest-open"
+                    ? `扩胸幅度 ${Math.round(meterValue * 100)}%`
+                    : exercise.exerciseId === "side-bend"
+                      ? `侧弯 ${Math.round(Math.max(0, exercise.metrics.towardTargetBend ?? 0))}° / ${Math.round(exercise.metrics.targetBendDeg ?? 12)}°`
+                      : exercise.exerciseId === "neck-tilt"
+                        ? `歪头 ${Math.round(Math.max(0, exercise.metrics.towardTargetRoll ?? 0))}° / ${Math.round(exercise.metrics.targetRollDeg ?? 15)}°`
+                        : `进度 ${Math.round(meterValue * 100)}%`;
+
+  ctx.fillStyle = "rgba(226, 232, 240, 0.82)";
+  ctx.font = `600 ${w < 115 ? 9.5 : 10}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(caption, x + w / 2, y + h - 9);
+
+  ctx.restore();
+}
+
+function drawVirtualShrugFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.14;
+  const headY = stageY + stageH * 0.24;
+  const restShoulderY = stageY + stageH * 0.58;
+  const peakShoulderY = stageY + stageH * 0.42;
+  const shoulderHalfW = stageW * 0.27;
+  const torsoBottomY = stageY + stageH * 0.9;
+
+  const liveLift =
+    exercise.phase === "framing" || exercise.phase === "calibrating"
+      ? 0
+      : clamp(exercise.metrics.shrinkRatio ?? exercise.progress, 0, 1.15);
+  const liveShoulderY = restShoulderY - (restShoulderY - peakShoulderY) * Math.min(1.08, liveLift);
+
+  const wantsDown =
+    (exercise.phase === "up" && (exercise.metrics.qualified ?? 0) >= 1) ||
+    exercise.phase === "down";
+  const ghostShoulderY =
+    exercise.phase === "calibrating" || exercise.phase === "framing" || wantsDown
+      ? restShoulderY
+      : peakShoulderY;
+  const ghostColor = wantsDown
+    ? "#22D3EE"
+    : exercise.phase === "calibrating"
+      ? "#38BDF8"
+      : "#2EE6A6";
+
+  // 1. Dashed target silhouette ("虚线目标姿势").
+  ctx.save();
+  ctx.setLineDash([3.5, 3]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = ghostColor;
+  ctx.globalAlpha = 0.65 + pulse * 0.25;
+  ctx.beginPath();
+  ctx.moveTo(cx - shoulderHalfW - 4, ghostShoulderY);
+  ctx.lineTo(cx + shoulderHalfW + 4, ghostShoulderY);
+  ctx.stroke();
+
+  // Ghost upper arms along target.
+  ctx.beginPath();
+  ctx.moveTo(cx - shoulderHalfW, ghostShoulderY);
+  ctx.lineTo(cx - shoulderHalfW - 4, torsoBottomY);
+  ctx.moveTo(cx + shoulderHalfW, ghostShoulderY);
+  ctx.lineTo(cx + shoulderHalfW + 4, torsoBottomY);
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Solid live virtual person ("实线当前姿势").
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+
+  // Head
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Neck
+  ctx.beginPath();
+  ctx.moveTo(cx, headY + headR);
+  ctx.lineTo(cx, liveShoulderY);
+  ctx.stroke();
+
+  // Live shoulder bar (highlighted)
+  ctx.lineWidth = 3.4;
+  ctx.beginPath();
+  ctx.moveTo(cx - shoulderHalfW, liveShoulderY);
+  ctx.lineTo(cx + shoulderHalfW, liveShoulderY);
+  ctx.stroke();
+
+  // Arms hanging down (or angled up in red when relax-arms triggers)
+  ctx.lineWidth = 2.2;
+  const armsRaisedWarn = exercise.guidance === "relax-arms";
+  ctx.beginPath();
+  ctx.moveTo(cx - shoulderHalfW, liveShoulderY);
+  ctx.lineTo(
+    cx - shoulderHalfW - (armsRaisedWarn ? 10 : 3),
+    armsRaisedWarn ? headY + 4 : torsoBottomY,
+  );
+  ctx.moveTo(cx + shoulderHalfW, liveShoulderY);
+  ctx.lineTo(
+    cx + shoulderHalfW + (armsRaisedWarn ? 10 : 3),
+    armsRaisedWarn ? headY + 4 : torsoBottomY,
+  );
+  ctx.stroke();
+
+  // Torso core
+  ctx.beginPath();
+  ctx.moveTo(cx - shoulderHalfW * 0.55, liveShoulderY + 2);
+  ctx.lineTo(cx - shoulderHalfW * 0.45, torsoBottomY);
+  ctx.moveTo(cx + shoulderHalfW * 0.55, liveShoulderY + 2);
+  ctx.lineTo(cx + shoulderHalfW * 0.45, torsoBottomY);
+  ctx.stroke();
+
+  // Shoulder joint dots
+  for (const sx of [cx - shoulderHalfW, cx + shoulderHalfW]) {
+    ctx.beginPath();
+    ctx.arc(sx, liveShoulderY, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fill();
+  }
+
+  // Animated directional cue arrows next to virtual shoulders
+  const bob = Math.sin(nowMs / 180) * 2.5;
+  if (exercise.phase === "ready") {
+    drawMiniArrow(ctx, cx - shoulderHalfW - 8, liveShoulderY - 4 - bob, "up", palette.stroke);
+    drawMiniArrow(ctx, cx + shoulderHalfW + 8, liveShoulderY - 4 - bob, "up", palette.stroke);
+  } else if (wantsDown) {
+    drawMiniArrow(ctx, cx - shoulderHalfW - 8, liveShoulderY + 6 + bob, "down", "#22D3EE");
+    drawMiniArrow(ctx, cx + shoulderHalfW + 8, liveShoulderY + 6 + bob, "down", "#22D3EE");
+  } else if (tone === "success") {
+    ctx.fillStyle = "#2EE6A6";
+    ctx.font = '800 13px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("✓", cx, liveShoulderY + (torsoBottomY - liveShoulderY) * 0.45);
+  }
+
+  ctx.restore();
+}
+
+function drawVirtualReachFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  palette: TonePalette,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.125;
+  const headY = stageY + stageH * 0.34;
+  const shoulderY = stageY + stageH * 0.56;
+  const shoulderHalfW = stageW * 0.22;
+  const torsoBottomY = stageY + stageH * 0.9;
+  const raiseFrac =
+    exercise.phase === "holding"
+      ? 1
+      : exercise.phase === "lowering" && (exercise.metrics.qualified ?? 0) >= 1
+        ? 0.55
+        : exercise.phase === "raising"
+          ? 0.55 + 0.15 * Math.sin(nowMs / 240)
+          : 0.1;
+
+  // Ghost target raised arms
+  ctx.save();
+  ctx.setLineDash([3.5, 3]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(46, 230, 166, 0.55)";
+  ctx.beginPath();
+  ctx.moveTo(cx - shoulderHalfW, shoulderY);
+  ctx.lineTo(cx - shoulderHalfW - 6, stageY + stageH * 0.14);
+  ctx.moveTo(cx + shoulderHalfW, shoulderY);
+  ctx.lineTo(cx + shoulderHalfW + 6, stageY + stageH * 0.14);
+  ctx.stroke();
+  ctx.restore();
+
+  const handY =
+    torsoBottomY - (torsoBottomY - (stageY + stageH * 0.14)) * raiseFrac;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cx, headY + headR);
+  ctx.lineTo(cx, torsoBottomY);
+  ctx.moveTo(cx - shoulderHalfW, shoulderY);
+  ctx.lineTo(cx + shoulderHalfW, shoulderY);
+  ctx.moveTo(cx - shoulderHalfW, shoulderY);
+  ctx.lineTo(cx - shoulderHalfW - 6, handY);
+  ctx.moveTo(cx + shoulderHalfW, shoulderY);
+  ctx.lineTo(cx + shoulderHalfW + 6, handY);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawVirtualChestOpenFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.13;
+  const headY = stageY + stageH * 0.22;
+  const shoulderY = stageY + stageH * 0.48;
+  const shoulderHalfW = stageW * 0.2;
+  const torsoBottomY = stageY + stageH * 0.9;
+
+  const openFrac =
+    exercise.phase === "framing" || exercise.phase === "awaiting-close"
+      ? 0
+      : clamp(exercise.metrics.openRatio ?? exercise.progress, 0, 1.08);
+  const wantsClose =
+    exercise.phase === "awaiting-close" ||
+    exercise.phase === "closing" ||
+    (exercise.phase === "open" && (exercise.metrics.qualified ?? 0) >= 1);
+  const ghostFrac = wantsClose ? 0 : 1;
+  const ghostColor = wantsClose ? "#22D3EE" : "#2EE6A6";
+
+  const computeArm = (frac: number, side: -1 | 1) => {
+    const elbowX = cx + side * (shoulderHalfW * (0.65 + 1.05 * frac));
+    const elbowY = shoulderY + stageH * (0.24 - 0.1 * frac);
+    const wristX = cx + side * (shoulderHalfW * (0.32 + 1.65 * frac));
+    const wristY = shoulderY - stageH * (0.04 + 0.16 * frac);
+    return { elbowX, elbowY, wristX, wristY };
+  };
+
+  // 1. Dashed target W / closed arms silhouette.
+  ctx.save();
+  ctx.setLineDash([3.5, 3]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = ghostColor;
+  ctx.globalAlpha = 0.65 + pulse * 0.25;
+  for (const side of [-1, 1] as const) {
+    const g = computeArm(ghostFrac, side);
+    ctx.beginPath();
+    ctx.moveTo(cx + side * shoulderHalfW, shoulderY);
+    ctx.lineTo(g.elbowX, g.elbowY);
+    ctx.lineTo(g.wristX, g.wristY);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 2. Solid live upper body + arms.
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.2;
+
+  ctx.beginPath();
+  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cx, headY + headR);
+  ctx.lineTo(cx, torsoBottomY);
+  ctx.moveTo(cx - shoulderHalfW, shoulderY);
+  ctx.lineTo(cx + shoulderHalfW, shoulderY);
+  ctx.stroke();
+
+  ctx.lineWidth = 2.8;
+  for (const side of [-1, 1] as const) {
+    const arm = computeArm(openFrac, side);
+    ctx.beginPath();
+    ctx.moveTo(cx + side * shoulderHalfW, shoulderY);
+    ctx.lineTo(arm.elbowX, arm.elbowY);
+    ctx.lineTo(arm.wristX, arm.wristY);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(arm.wristX, arm.wristY, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = "#F8FAFC";
+    ctx.fill();
+  }
+
+  const bob = Math.sin(nowMs / 180) * 2.5;
+  if (exercise.phase === "ready" || exercise.phase === "opening") {
+    drawHorizontalMiniArrow(ctx, cx - stageW * 0.34 - bob, shoulderY - 4, "left", palette.stroke);
+    drawHorizontalMiniArrow(ctx, cx + stageW * 0.34 + bob, shoulderY - 4, "right", palette.stroke);
+  } else if (wantsClose && exercise.phase !== "awaiting-close") {
+    drawHorizontalMiniArrow(ctx, cx - stageW * 0.32 + bob, shoulderY - 4, "right", "#22D3EE");
+    drawHorizontalMiniArrow(ctx, cx + stageW * 0.32 - bob, shoulderY - 4, "left", "#22D3EE");
+  } else if (tone === "success") {
+    ctx.fillStyle = "#2EE6A6";
+    ctx.font = "800 13px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("✓", cx, shoulderY + stageH * 0.2);
+  }
+
+  ctx.restore();
+}
+
+function drawVirtualSideBendFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.12;
+  const hipY = stageY + stageH * 0.86;
+  const torsoLen = stageH * 0.36;
+  const shoulderHalfW = stageW * 0.18;
+  const targetDir = (exercise.metrics.targetSide ?? -1) < 0 ? -1 : 1;
+
+  const isReturning =
+    exercise.phase === "returning" ||
+    (exercise.phase === "holding" && (exercise.metrics.qualified ?? 0) >= 1);
+  const ghostAngleRad =
+    exercise.phase === "calibrating" || exercise.phase === "framing" || isReturning
+      ? 0
+      : (targetDir * 24 * Math.PI) / 180;
+  const liveDeg =
+    exercise.phase === "calibrating" || exercise.phase === "framing"
+      ? 0
+      : clamp(exercise.metrics.bendDeg ?? 0, -32, 32);
+  const liveAngleRad = (liveDeg * Math.PI) / 180;
+
+  const drawFigurePose = (angleRad: number, outerRaised: boolean, isGhost: boolean) => {
+    const sx = cx + Math.sin(angleRad) * torsoLen;
+    const sy = hipY - Math.cos(angleRad) * torsoLen;
+    const headX = sx + Math.sin(angleRad) * (headR + 8);
+    const headY = sy - Math.cos(angleRad) * (headR + 8);
+    const ux = Math.cos(angleRad);
+    const uy = Math.sin(angleRad);
+    const lsx = sx - ux * shoulderHalfW;
+    const lsy = sy - uy * shoulderHalfW;
+    const rsx = sx + ux * shoulderHalfW;
+    const rsy = sy + uy * shoulderHalfW;
+
+    ctx.beginPath();
+    ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+    if (!isGhost) {
+      ctx.fill();
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(cx, hipY);
+    ctx.lineTo(sx, sy);
+    ctx.moveTo(lsx, lsy);
+    ctx.lineTo(rsx, rsy);
+
+    // Outer arm overhead on opposite side of targetDir.
+    const outerSide = targetDir < 0 ? 1 : -1;
+    const outerX = outerSide > 0 ? rsx : lsx;
+    const outerY = outerSide > 0 ? rsy : lsy;
+    const innerX = outerSide > 0 ? lsx : rsx;
+    const innerY = outerSide > 0 ? lsy : rsy;
+
+    // Inner arm rests downward.
+    ctx.moveTo(innerX, innerY);
+    ctx.lineTo(innerX + outerSide * -4, innerY + stageH * 0.24);
+
+    if (outerRaised) {
+      const handX = headX + targetDir * headR * 0.4;
+      const handY = headY - headR * 1.45;
+      const elbowX = outerX + outerSide * 8;
+      const elbowY = outerY - stageH * 0.18;
+      ctx.moveTo(outerX, outerY);
+      ctx.lineTo(elbowX, elbowY);
+      ctx.lineTo(handX, handY);
+    } else {
+      ctx.moveTo(outerX, outerY);
+      ctx.lineTo(outerX + outerSide * 4, outerY + stageH * 0.24);
+    }
+    ctx.stroke();
+  };
+
+  // 1. Dashed target silhouette.
+  ctx.save();
+  ctx.setLineDash([3.5, 3]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = isReturning
+    ? "#22D3EE"
+    : exercise.phase === "calibrating"
+      ? "#38BDF8"
+      : "#2EE6A6";
+  ctx.globalAlpha = 0.65 + pulse * 0.25;
+  drawFigurePose(ghostAngleRad, !isReturning && exercise.phase !== "calibrating", true);
+  ctx.restore();
+
+  // 2. Solid live silhouette.
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.2;
+  drawFigurePose(liveAngleRad, (exercise.metrics.armRaised ?? 0) >= 1, false);
+
+  const bob = Math.sin(nowMs / 180) * 2.5;
+  if (exercise.phase === "ready" || exercise.phase === "bending") {
+    drawHorizontalMiniArrow(
+      ctx,
+      cx + targetDir * (stageW * 0.28 + bob),
+      stageY + stageH * 0.28,
+      targetDir < 0 ? "left" : "right",
+      palette.stroke,
+    );
+  } else if (tone === "success") {
+    ctx.fillStyle = "#2EE6A6";
+    ctx.font = "800 13px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("✓", cx, hipY - stageH * 0.14);
+  }
+
+  ctx.restore();
+}
+
+function drawVirtualNeckTiltFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.17;
+  const shoulderY = stageY + stageH * 0.72;
+  const shoulderHalfW = stageW * 0.3;
+  const neckLen = stageH * 0.32;
+  const targetDir = (exercise.metrics.targetSide ?? -1) < 0 ? -1 : 1;
+
+  const isReturning =
+    exercise.phase === "returning" ||
+    (exercise.phase === "holding" && (exercise.metrics.qualified ?? 0) >= 1);
+  const ghostAngleRad =
+    exercise.phase === "calibrating" || exercise.phase === "framing" || isReturning
+      ? 0
+      : (targetDir * 24 * Math.PI) / 180;
+  const liveDeg =
+    exercise.phase === "calibrating" || exercise.phase === "framing"
+      ? 0
+      : clamp(exercise.metrics.neckRollDeg ?? 0, -32, 32);
+  const liveAngleRad = (liveDeg * Math.PI) / 180;
+
+  const headCenter = (angleRad: number) => ({
+    x: cx + Math.sin(angleRad) * neckLen,
+    y: shoulderY - Math.cos(angleRad) * neckLen,
+  });
+
+  // 1. Dashed target tilted head.
+  const ghostHead = headCenter(ghostAngleRad);
+  ctx.save();
+  ctx.setLineDash([3.5, 3]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = isReturning
+    ? "#22D3EE"
+    : exercise.phase === "calibrating"
+      ? "#38BDF8"
+      : "#2EE6A6";
+  ctx.globalAlpha = 0.65 + pulse * 0.25;
+  ctx.beginPath();
+  ctx.moveTo(cx, shoulderY);
+  ctx.lineTo(ghostHead.x, ghostHead.y);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(ghostHead.x, ghostHead.y, headR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Solid live head + neck + flat shoulder bar.
+  const liveHead = headCenter(liveAngleRad);
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+
+  // Flat shoulders (coral when keep-shoulders triggers).
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - shoulderHalfW, shoulderY);
+  ctx.lineTo(cx + shoulderHalfW, shoulderY);
+  ctx.stroke();
+
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(cx, shoulderY);
+  ctx.lineTo(liveHead.x, liveHead.y);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(liveHead.x, liveHead.y, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  const bob = Math.sin(nowMs / 180) * 2.5;
+  if (exercise.phase === "ready" || exercise.phase === "tilting") {
+    drawHorizontalMiniArrow(
+      ctx,
+      cx + targetDir * (headR + 12 + bob),
+      liveHead.y,
+      targetDir < 0 ? "left" : "right",
+      palette.stroke,
+    );
+  } else if (tone === "success") {
+    ctx.fillStyle = "#2EE6A6";
+    ctx.font = "800 13px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("✓", cx, shoulderY + 13);
+  }
+
+  ctx.restore();
+}
+
+function drawHorizontalMiniArrow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  direction: "left" | "right",
+  color: string,
+): void {
+  const sign = direction === "right" ? 1 : -1;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(x - sign * 5, y);
+  ctx.lineTo(x + sign * 5, y);
+  ctx.moveTo(x + sign * 1.5, y - 3.5);
+  ctx.lineTo(x + sign * 5, y);
+  ctx.lineTo(x + sign * 1.5, y + 3.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawVirtualPunchBagFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const boxerX = cx - stageW * 0.2;
+  const bagPivotX = cx + stageW * 0.22;
+  const bagPivotY = stageY + stageH * 0.08;
+  const headR = Math.min(stageW, stageH) * 0.11;
+  const headY = stageY + stageH * 0.28;
+  const shoulderY = headY + headR + 6;
+  const hipY = stageY + stageH * 0.88;
+
+  const punchFrac =
+    exercise.phase === "framing" || exercise.phase === "awaiting-guard"
+      ? 0
+      : exercise.phase === "retracting"
+        ? 0.1
+        : Math.max(
+            clamp(exercise.metrics.punchProgress ?? exercise.progress, 0, 1),
+            0.35 + 0.35 * Math.sin(nowMs / 210),
+          );
+
+  const targetLeft = (exercise.metrics.targetHand ?? -1) < 0;
+  const bagTilt = punchFrac > 0.72 ? (punchFrac - 0.72) * 0.65 : 0;
+
+  // 1. Mini hanging heavy bag on right side of card.
+  ctx.save();
+  ctx.translate(bagPivotX, bagPivotY);
+  ctx.rotate(bagTilt);
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.7)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, stageH * 0.14);
+  ctx.stroke();
+
+  const miniBagW = stageW * 0.22;
+  const miniBagH = stageH * 0.46;
+  drawRoundedRectPath(ctx, -miniBagW / 2, stageH * 0.14, miniBagW, miniBagH, 6);
+  ctx.fillStyle = "rgba(30, 41, 59, 0.9)";
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = punchFrac > 0.72 ? "#2EE6A6" : "#FF6B4A";
+  ctx.stroke();
+
+  // Mini bullseye on bag
+  ctx.beginPath();
+  ctx.arc(-miniBagW * 0.15, stageH * 0.36, 3.2, 0, Math.PI * 2);
+  ctx.fillStyle = punchFrac > 0.72 ? "#2EE6A6" : "#FFB84D";
+  ctx.fill();
+  ctx.restore();
+
+  // 2. Dashed target straight punch trajectory.
+  const bagImpactX = bagPivotX - stageW * 0.11;
+  const bagImpactY = bagPivotY + stageH * 0.36;
+  ctx.save();
+  ctx.setLineDash([3, 3]);
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = targetLeft ? "#FF6B4A" : "#FFB84D";
+  ctx.globalAlpha = 0.65 + pulse * 0.25;
+  ctx.beginPath();
+  ctx.moveTo(boxerX + 6, shoulderY + 2);
+  ctx.lineTo(bagImpactX, bagImpactY);
+  ctx.stroke();
+  ctx.restore();
+
+  // 3. Mini boxer silhouette in guard + active punching glove.
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.1;
+
+  ctx.beginPath();
+  ctx.arc(boxerX, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(boxerX, headY + headR);
+  ctx.lineTo(boxerX - 2, hipY);
+  ctx.stroke();
+
+  // Off-hand guard fist tucked by chin.
+  const guardX = boxerX + 9;
+  const guardY = shoulderY - 2;
+  ctx.beginPath();
+  ctx.moveTo(boxerX + 3, shoulderY + 3);
+  ctx.lineTo(guardX, guardY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(guardX, guardY, 3, 0, Math.PI * 2);
+  ctx.fillStyle = "#38BDF8";
+  ctx.fill();
+
+  // Active punching fist reaching toward bag.
+  const punchX = boxerX + 10 + (bagImpactX - (boxerX + 10)) * punchFrac;
+  const punchY = shoulderY + 4 + (bagImpactY - (shoulderY + 4)) * punchFrac;
+  ctx.beginPath();
+  ctx.moveTo(boxerX - 3, shoulderY + 3);
+  ctx.lineTo(punchX, punchY);
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = "#FF6B4A";
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(punchX, punchY, 4.2, 0, Math.PI * 2);
+  ctx.fillStyle = tone === "success" ? "#2EE6A6" : "#FFB84D";
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = "#0D1018";
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawVirtualSquatFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.11;
+  const footY = stageY + stageH * 0.9;
+  const footSpread = stageW * 0.16;
+  const shoulderHalfW = stageW * 0.18;
+
+  const computeSquatPose = (depthVal: number) => {
+    const drop = stageH * 0.22 * depthVal;
+    const headY = stageY + stageH * 0.18 + drop;
+    const shoulderY = headY + headR + 6;
+    const hipY = shoulderY + stageH * 0.22;
+    const kneeY = hipY + (footY - hipY) * 0.52;
+    const kneeSpread = stageW * (0.13 + 0.11 * depthVal);
+    return { headY, shoulderY, hipY, kneeY, kneeSpread };
+  };
+
+  const liveDepth =
+    exercise.phase === "framing" || exercise.phase === "calibrating"
+      ? 0
+      : clamp(exercise.metrics.depthRatio ?? exercise.progress, 0, 1.05);
+  const livePose = computeSquatPose(liveDepth);
+
+  const wantsUp =
+    exercise.phase === "bottom" ||
+    (exercise.phase === "ascending" &&
+      (exercise.metrics.reachedBottom ?? 0) >= 1);
+  const ghostDepth =
+    exercise.phase === "calibrating" || exercise.phase === "framing" || wantsUp
+      ? 0
+      : 1;
+  const ghostPose = computeSquatPose(ghostDepth);
+  const ghostColor = wantsUp
+    ? "#22D3EE"
+    : exercise.phase === "calibrating"
+      ? "#38BDF8"
+      : "#2EE6A6";
+
+  // 1. Dashed target squat/stand silhouette.
+  ctx.save();
+  ctx.setLineDash([3.5, 3]);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = ghostColor;
+  ctx.globalAlpha = 0.6 + pulse * 0.25;
+  ctx.beginPath();
+  ctx.arc(cx, ghostPose.headY, headR, 0, Math.PI * 2);
+  ctx.moveTo(cx, ghostPose.headY + headR);
+  ctx.lineTo(cx, ghostPose.hipY);
+  ctx.moveTo(cx - shoulderHalfW, ghostPose.shoulderY);
+  ctx.lineTo(cx + shoulderHalfW, ghostPose.shoulderY);
+  ctx.moveTo(cx, ghostPose.hipY);
+  ctx.lineTo(cx - ghostPose.kneeSpread, ghostPose.kneeY);
+  ctx.lineTo(cx - footSpread, footY);
+  ctx.moveTo(cx, ghostPose.hipY);
+  ctx.lineTo(cx + ghostPose.kneeSpread, ghostPose.kneeY);
+  ctx.lineTo(cx + footSpread, footY);
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Solid live virtual figure.
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.2;
+
+  ctx.beginPath();
+  ctx.arc(cx, livePose.headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cx, livePose.headY + headR);
+  ctx.lineTo(cx, livePose.hipY);
+  ctx.moveTo(cx - shoulderHalfW, livePose.shoulderY);
+  ctx.lineTo(cx + shoulderHalfW, livePose.shoulderY);
+  ctx.moveTo(cx, livePose.hipY);
+  ctx.lineTo(cx - livePose.kneeSpread, livePose.kneeY);
+  ctx.lineTo(cx - footSpread, footY);
+  ctx.moveTo(cx, livePose.hipY);
+  ctx.lineTo(cx + livePose.kneeSpread, livePose.kneeY);
+  ctx.lineTo(cx + footSpread, footY);
+  ctx.stroke();
+
+  // Highlight hip center dot so user matches live hip target cue.
+  ctx.beginPath();
+  ctx.arc(cx, livePose.hipY, 3.2, 0, Math.PI * 2);
+  ctx.fillStyle = "#F8FAFC";
+  ctx.fill();
+
+  const bob = Math.sin(nowMs / 180) * 2.5;
+  if (exercise.phase === "standing" || exercise.phase === "descending") {
+    drawMiniArrow(
+      ctx,
+      cx - stageW * 0.26,
+      livePose.hipY + bob,
+      "down",
+      palette.stroke,
+    );
+    drawMiniArrow(
+      ctx,
+      cx + stageW * 0.26,
+      livePose.hipY + bob,
+      "down",
+      palette.stroke,
+    );
+  } else if (wantsUp && tone === "return") {
+    drawMiniArrow(ctx, cx - stageW * 0.26, livePose.hipY - bob, "up", "#22D3EE");
+    drawMiniArrow(ctx, cx + stageW * 0.26, livePose.hipY - bob, "up", "#22D3EE");
+  } else if (tone === "success") {
+    ctx.fillStyle = "#2EE6A6";
+    ctx.font = "800 13px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("✓", cx, livePose.hipY + (footY - livePose.hipY) * 0.35);
+  }
+
+  ctx.restore();
+}
+
+function drawMiniArrow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  direction: "up" | "down",
+  color: string,
+): void {
+  const sign = direction === "up" ? 1 : -1;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(x, y + sign * 5);
+  ctx.lineTo(x, y - sign * 5);
+  ctx.moveTo(x - 3.5, y - sign * 1.5);
+  ctx.lineTo(x, y - sign * 5);
+  ctx.lineTo(x + 3.5, y - sign * 1.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCenterFramingGuide(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  exerciseId: ExerciseId,
+  color: string,
+  nowMs: number,
+): void {
+  const cx = width * 0.5;
+  const cy = height * 0.52;
+  const boxW = Math.min(width * 0.44, 240);
+  const boxH = Math.min(height * 0.62, 260);
+  const pulse = 0.5 + 0.5 * Math.sin(nowMs / 240);
+
+  ctx.save();
+  drawRoundedRectPath(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, 18);
+  ctx.fillStyle = "rgba(13, 16, 24, 0.25)";
+  ctx.fill();
+  ctx.setLineDash([7, 6]);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.55 + pulse * 0.3;
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Simple dashed human contour inside guide box
+  ctx.beginPath();
+  ctx.arc(cx, cy - boxH * 0.24, boxW * 0.14, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy + boxH * 0.16, boxW * 0.34, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = color;
+  ctx.font = '700 12px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(
+    exerciseId === "squat" ? "请退后让肩、髋、膝进入参考框" : "请将头肩对准参考框",
+    cx,
+    cy + boxH * 0.38,
+  );
+  ctx.restore();
 }

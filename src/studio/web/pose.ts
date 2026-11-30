@@ -10,11 +10,25 @@ export interface LoadedPoseLandmarker {
 let cachedPromise: Promise<LoadedPoseLandmarker> | null = null;
 let visionBundlePromise: Promise<VisionBundle> | null = null;
 
+const VISION_BUNDLE_URL = new URL(
+  "../vendor/mediapipe/vision_bundle.mjs",
+  import.meta.url,
+).toString();
+const WASM_DIR_URL = new URL(
+  "../vendor/mediapipe/wasm",
+  import.meta.url,
+)
+  .toString()
+  .replace(/\/+$/, "");
+const POSE_MODEL_URL = new URL(
+  "../models/pose_landmarker_lite.task",
+  import.meta.url,
+).toString();
+
 function loadVisionBundle(): Promise<VisionBundle> {
   // Dynamic import avoids a bare-specifier import map, which strict CSP blocks
-  // for inline import maps. The bundle is still served from the local origin.
-  const bundleUrl: string = "/vendor/mediapipe/vision_bundle.mjs";
-  return import(bundleUrl) as Promise<VisionBundle>;
+  // for inline import maps. The bundle is still served from the same origin.
+  return import(VISION_BUNDLE_URL) as Promise<VisionBundle>;
 }
 
 async function getVisionBundle(): Promise<VisionBundle> {
@@ -29,14 +43,12 @@ async function getVisionBundle(): Promise<VisionBundle> {
 
 async function createPoseLandmarker(): Promise<LoadedPoseLandmarker> {
   const vision = await getVisionBundle();
-  const fileset = await vision.FilesetResolver.forVisionTasks(
-    "/vendor/mediapipe/wasm",
-  );
+  const fileset = await vision.FilesetResolver.forVisionTasks(WASM_DIR_URL);
 
   try {
     const landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
       baseOptions: {
-        modelAssetPath: "/models/pose_landmarker_lite.task",
+        modelAssetPath: POSE_MODEL_URL,
         delegate: "GPU",
       },
       runningMode: "VIDEO",
@@ -50,7 +62,7 @@ async function createPoseLandmarker(): Promise<LoadedPoseLandmarker> {
   } catch {
     const landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
       baseOptions: {
-        modelAssetPath: "/models/pose_landmarker_lite.task",
+        modelAssetPath: POSE_MODEL_URL,
         delegate: "CPU",
       },
       runningMode: "VIDEO",

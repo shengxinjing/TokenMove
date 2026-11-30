@@ -5,6 +5,10 @@ export type VoiceClipId =
   | "start-squat"
   | "start-shoulder-shrug"
   | "start-neck-write"
+  | "start-chest-open"
+  | "start-side-bend"
+  | "start-neck-tilt"
+  | "start-punch-bag"
   | "rep-first"
   | "rep-neck-first"
   | "rep-halfway"
@@ -54,6 +58,30 @@ export const VOICE_CLIP_DEFINITIONS: readonly VoiceClipDefinition[] = [
     id: "start-neck-write",
     filename: "start-neck-write.mp3",
     text: "开始下巴写米。先居中校准，跟着屏幕亮起的方向慢慢写，共三遍！",
+    context: START_CONTEXT,
+  },
+  {
+    id: "start-chest-open",
+    filename: "start-chest-open.mp3",
+    text: "开始 W 字扩胸开肩。双手先在胸前合拢，再向两侧打开扩胸，共二十次，来吧！",
+    context: START_CONTEXT,
+  },
+  {
+    id: "start-side-bend",
+    filename: "start-side-bend.mp3",
+    text: "开始坐姿侧腰伸展。举起手臂过头顶，跟着画面左右交替侧弯，共八次，慢慢拉！",
+    context: START_CONTEXT,
+  },
+  {
+    id: "start-neck-tilt",
+    filename: "start-neck-tilt.mp3",
+    text: "开始左右歪头拉伸。双肩放平，跟着提示轻轻向左右歪头，共十次，放松肩颈！",
+    context: START_CONTEXT,
+  },
+  {
+    id: "start-punch-bag",
+    filename: "start-punch-bag.mp3",
+    text: "开始虚拟沙袋打拳。双拳护在胸前，左右交替直拳击打沙袋，共十六拳，出拳解压！",
     context: START_CONTEXT,
   },
   {
@@ -142,6 +170,20 @@ export function getVoiceClipUrl(id: VoiceClipId): string {
   return `/audio/${id}.mp3`;
 }
 
+export function resolveVoiceClipUrl(
+  id: VoiceClipId,
+  moduleUrl?: string,
+): string {
+  if (moduleUrl) {
+    try {
+      return new URL(`../audio/${id}.mp3`, moduleUrl).toString();
+    } catch {
+      // Fall back to root-relative URL when moduleUrl cannot be parsed.
+    }
+  }
+  return getVoiceClipUrl(id);
+}
+
 export function getStartClipId(exerciseId: ExerciseId): VoiceClipId {
   switch (exerciseId) {
     case "overhead-reach":
@@ -152,6 +194,14 @@ export function getStartClipId(exerciseId: ExerciseId): VoiceClipId {
       return "start-shoulder-shrug";
     case "neck-write":
       return "start-neck-write";
+    case "chest-open":
+      return "start-chest-open";
+    case "side-bend":
+      return "start-side-bend";
+    case "neck-tilt":
+      return "start-neck-tilt";
+    case "punch-bag":
+      return "start-punch-bag";
   }
 }
 

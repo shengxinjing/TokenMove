@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { OverheadReachTracker } from "../src/studio/web/exercises/overhead-reach.js";
 import { POSE_INDEX } from "../src/studio/web/exercises/pose-math.js";
+import { SquatTracker } from "../src/studio/web/exercises/squat.js";
 import { ExerciseSession } from "../src/studio/web/session.js";
 import { makePoseFrame } from "./support/pose.js";
 
@@ -108,4 +109,134 @@ test("ExerciseSession abort is final", () => {
   const afterTick = session.tick(999_999);
   assert.equal(afterTick.status, "aborted");
   assert.equal(afterTick.elapsedMs, 350);
+});
+
+test("ExerciseSession.switchExercise resets reps/targetReps, keeps session active, and completes new exercise", () => {
+  const session = new ExerciseSession(new OverheadReachTracker(), {
+    targetReps: 8,
+    startedAtMs: 0,
+  });
+
+  let t = performOneReachRep(session, 0);
+  assert.equal(session.getSnapshot().status, "active");
+  assert.equal(session.getSnapshot().reps, 1);
+
+  const switched = session.switchExercise(new SquatTracker(), {
+    targetReps: 2,
+    nowMs: (t += 100),
+  });
+  assert.equal(switched.status, "active");
+  assert.equal(switched.reps, 0);
+  assert.equal(switched.targetReps, 2);
+  assert.equal(switched.elapsedMs, t);
+
+  // Calibrate squat (500ms) and perform 2 reps to complete session.
+  session.update(makePoseFrame((t += 100)));
+  session.update(makePoseFrame((t += 250)));
+  const calibrated = session.update(makePoseFrame((t += 250)));
+  assert.equal(calibrated.phase, "standing");
+
+  for (let rep = 1; rep <= 2; rep += 1) {
+    session.update(
+      makePoseFrame((t += 100), {
+        [POSE_INDEX.LEFT_HIP]: { x: 0.43, y: 0.56 },
+        [POSE_INDEX.RIGHT_HIP]: { x: 0.57, y: 0.56 },
+      }),
+    );
+    session.update(
+      makePoseFrame((t += 120), {
+        [POSE_INDEX.LEFT_HIP]: { x: 0.43, y: 0.56 },
+        [POSE_INDEX.RIGHT_HIP]: { x: 0.57, y: 0.56 },
+      }),
+    );
+    session.update(
+      makePoseFrame((t += 100), {
+        [POSE_INDEX.LEFT_HIP]: { x: 0.43, y: 0.62 },
+        [POSE_INDEX.RIGHT_HIP]: { x: 0.57, y: 0.62 },
+      }),
+    );
+    session.update(
+      makePoseFrame((t += 100), {
+        [POSE_INDEX.LEFT_HIP]: { x: 0.43, y: 0.56 },
+        [POSE_INDEX.RIGHT_HIP]: { x: 0.57, y: 0.56 },
+      }),
+    );
+    session.update(
+      makePoseFrame((t += 100), {
+        [POSE_INDEX.LEFT_HIP]: { x: 0.43, y: 0.51 },
+        [POSE_INDEX.RIGHT_HIP]: { x: 0.57, y: 0.51 },
+      }),
+    );
+    const done = session.update(
+      makePoseFrame((t += 80), {
+        [POSE_INDEX.LEFT_HIP]: { x: 0.43, y: 0.51 },
+        [POSE_INDEX.RIGHT_HIP]: { x: 0.57, y: 0.51 },
+      }),
+    );
+    assert.equal(done.reps, rep);
+  }
+
+  assert.equal(session.getSnapshot().status, "completed");
+  assert.equal(session.getSnapshot().targetReps, 2);
+});
+
+test("ExerciseSession.switchExercise resets inactivity timer while keeping maxDurationMs anchored to startedAtMs", () => {
+  const session = new ExerciseSession(new OverheadReachTracker(), {
+    targetReps: 5,
+    inactivityMs: 5_000,
+    maxDurationMs: 10_000,
+    startedAtMs: 0,
+  });
+
+  // At t=4000, switch exercise: inactivity resets from 4000 (expires at 9000).
+  session.switchExercise(new SquatTracker(), {
+    targetReps: 3,
+    nowMs: 4_000,
+  });
+  assert.equal(session.tick(8_999).status, "active");
+  assert.equal(session.tick(9_000).status, "timed-out");
+
+  // Also check maxDurationMs remains anchored to startedAtMs when progress/switches keep inactivity alive.
+  const session2 = new ExerciseSession(new OverheadReachTracker(), {
+    targetReps: 5,
+    inactivityMs: 5_000,
+    maxDurationMs: 10_000,
+    startedAtMs: 0,
+  });
+  session2.switchExercise(new SquatTracker(), { targetReps: 3, nowMs: 4_000 });
+  session2.switchExercise(new OverheadReachTracker(), { targetReps: 3, nowMs: 8_000 });
+  assert.equal(session2.tick(9_999).status, "active");
+  assert.equal(session2.tick(10_000).status, "timed-out");
+});
+
+test("ExerciseSession.switchExercise is a no-op after completed or aborted", () => {
+  const completedSession = new ExerciseSession(new OverheadReachTracker(), {
+    targetReps: 1,
+    startedAtMs: 0,
+  });
+  const t = performOneReachRep(completedSession, 0);
+  assert.equal(completedSession.getSnapshot().status, "completed");
+
+  const afterCompleted = completedSession.switchExercise(new SquatTracker(), {
+    targetReps: 10,
+    nowMs: t + 1_000,
+  });
+  assert.equal(afterCompleted.status, "completed");
+  assert.equal(afterCompleted.reps, 1);
+  assert.equal(afterCompleted.targetReps, 1);
+
+  const abortedSession = new ExerciseSession(new OverheadReachTracker(), {
+    targetReps: 5,
+    startedAtMs: 100,
+  });
+  abortedSession.abort(450);
+  assert.equal(abortedSession.getSnapshot().status, "aborted");
+
+  const afterAborted = abortedSession.switchExercise(new SquatTracker(), {
+    targetReps: 10,
+    nowMs: 1_000,
+  });
+  assert.equal(afterAborted.status, "aborted");
+  assert.equal(afterAborted.targetReps, 5);
+  assert.equal(afterAborted.elapsedMs, 350);
 });

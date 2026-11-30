@@ -1,12 +1,15 @@
-import { getSharedAudioContext } from "./chime.js";
+import {
+  getSharedAudioContext,
+  unlockSharedAudioContext,
+} from "./chime.js";
 import type { ExerciseId } from "./exercises/types.js";
 import {
   type VoiceClipId,
   getPreloadClipsForExercise,
   getStartClipId,
-  getVoiceClipUrl,
   pickCompletionClip,
   pickRepCheerClip,
+  resolveVoiceClipUrl,
 } from "./voice-clips.js";
 
 const BGM_STORAGE_KEY = "tokenmove.audio.bgm";
@@ -118,7 +121,7 @@ export class StudioAudioCoach {
    */
   unlock(): void {
     try {
-      getSharedAudioContext();
+      unlockSharedAudioContext();
     } catch {
       // Audio is strictly best-effort.
     }
@@ -325,9 +328,12 @@ export class StudioAudioCoach {
         if (!ctx) {
           return null;
         }
-        const response = await fetch(getVoiceClipUrl(clipId), {
-          cache: "force-cache",
-        });
+        const response = await fetch(
+          resolveVoiceClipUrl(clipId, import.meta.url),
+          {
+            cache: "force-cache",
+          },
+        );
         if (!response.ok) {
           return null;
         }

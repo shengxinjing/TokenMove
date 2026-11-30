@@ -119,6 +119,8 @@ export class TokenMoveEngine {
   private config: TokenMoveConfig;
   private readonly generateBreakId: () => string;
   private state: PersistedState;
+  private pendingIdleActiveMs = 0;
+  private verifiedInactiveSinceMs: number | null = null;
 
   constructor(options: TokenMoveEngineOptions) {
     this.config = { ...options.config };
@@ -154,11 +156,19 @@ export class TokenMoveEngine {
   }
 
   clone(): TokenMoveEngine {
-    return new TokenMoveEngine({
+    const cloned = new TokenMoveEngine({
       config: this.config,
       state: this.state,
       generateBreakId: this.generateBreakId,
     });
+    cloned.pendingIdleActiveMs = this.pendingIdleActiveMs;
+    cloned.verifiedInactiveSinceMs = this.verifiedInactiveSinceMs;
+    return cloned;
+  }
+
+  syncTransientPresenceFrom(other: TokenMoveEngine): void {
+    this.pendingIdleActiveMs = other.pendingIdleActiveMs;
+    this.verifiedInactiveSinceMs = other.verifiedInactiveSinceMs;
   }
 
   getIntervalMinutes(): number | null {
@@ -306,6 +316,7 @@ export class TokenMoveEngine {
   }
 
   clearIntervalSampleAnchor(): boolean {
+    this.pendingIdleActiveMs = 0;
     if (this.state.lastIntervalSampleAtMs !== null) {
       this.state.lastIntervalSampleAtMs = null;
       return true;
@@ -326,13 +337,19 @@ export class TokenMoveEngine {
     this.state.lastNotifiedAtMs = null;
     this.state.cycleLedger = {};
     this.state.lastIntervalSampleAtMs = null;
+    this.pendingIdleActiveMs = 0;
     return breakId;
   }
 
   onActivityObserved(
     nowMs: number,
     systemActive: boolean,
-    options?: { discontinuity?: boolean },
+    options?: {
+      discontinuity?: boolean;
+      idleMs?: number | null;
+      known?: boolean;
+      naturalBreakResetMs?: number | null;
+    },
   ): { changed: boolean; shouldNotify: boolean; transitionedToDue: boolean } {
     const prevPhase = this.state.phase;
     let changed = this.advanceTimers(nowMs);
@@ -361,6 +378,7 @@ export class TokenMoveEngine {
     const hasGap = options?.discontinuity === true || hasIntervalGap;
 
     if (!systemActive || hasGap) {
+      this.pendingIdleActiveMs = 0;
       if (this.closeActiveWindow()) {
         changed = true;
       }
@@ -370,7 +388,56 @@ export class TokenMoveEngine {
       if (this.clearIntervalSampleAnchor()) {
         changed = true;
       }
+      const effectiveResetMs =
+        options?.naturalBreakResetMs !== undefined
+          ? options.naturalBreakResetMs
+          : (this.config.naturalBreakResetMs ?? null);
+      if (
+        typeof effectiveResetMs === "number" &&
+        Number.isFinite(effectiveResetMs) &&
+        effectiveResetMs > 0
+      ) {
+        if (options?.known === true) {
+          if (this.verifiedInactiveSinceMs === null) {
+            this.verifiedInactiveSinceMs = nowMs;
+          }
+          const observedIdleMs =
+            typeof options.idleMs === "number" &&
+            Number.isFinite(options.idleMs) &&
+            options.idleMs >= 0
+              ? options.idleMs
+              : 0;
+          const absenceDurationMs = Math.max(
+            nowMs - this.verifiedInactiveSinceMs,
+            observedIdleMs,
+          );
+          if (absenceDurationMs >= effectiveResetMs) {
+            if (this.state.activeIntervalElapsedMs > 0) {
+              this.state.activeIntervalElapsedMs = 0;
+              changed = true;
+            }
+            this.pendingIdleActiveMs = 0;
+            if (
+              this.config.triggerMode === "interval" &&
+              (this.state.phase === "DUE" || this.state.phase === "SNOOZED")
+            ) {
+              this.state.phase = "CHARGING";
+              this.state.activeBreakId = null;
+              this.state.activeAttemptId = null;
+              this.state.cancelledAttemptIds = [];
+              this.state.exercisingUntilMs = null;
+              this.state.dueSinceMs = null;
+              this.state.snoozedUntilMs = null;
+              this.state.lastNotifiedAtMs = null;
+              this.state.cycleStartedAtMs = nowMs;
+              this.state.cycleGeneration += 1;
+              changed = true;
+            }
+          }
+        }
+      }
     } else if (intervalEnabled) {
+      this.verifiedInactiveSinceMs = null;
       const canAccumulate =
         this.state.phase === "CHARGING" ||
         (this.config.triggerMode === "hybrid" && this.state.phase === "COOLDOWN");
@@ -378,8 +445,31 @@ export class TokenMoveEngine {
         if (!hasGap && this.state.lastIntervalSampleAtMs !== null) {
           const deltaMs = nowMs - this.state.lastIntervalSampleAtMs;
           if (deltaMs > 0 && deltaMs <= maxStepMs) {
-            this.state.activeIntervalElapsedMs += deltaMs;
-            changed = true;
+            if (
+              typeof options?.idleMs === "number" &&
+              Number.isFinite(options.idleMs) &&
+              options.idleMs >= 0
+            ) {
+              const lastInputAtMs = nowMs - options.idleMs;
+              if (lastInputAtMs > this.state.lastIntervalSampleAtMs) {
+                const maxFlushMs = this.config.maxIdleMs + maxStepMs;
+                const creditMs = Math.min(
+                  maxFlushMs,
+                  deltaMs + this.pendingIdleActiveMs,
+                );
+                this.state.activeIntervalElapsedMs += creditMs;
+                this.pendingIdleActiveMs = 0;
+                changed = true;
+              } else {
+                this.pendingIdleActiveMs = Math.min(
+                  this.config.maxIdleMs,
+                  this.pendingIdleActiveMs + deltaMs,
+                );
+              }
+            } else {
+              this.state.activeIntervalElapsedMs += deltaMs;
+              changed = true;
+            }
           }
         }
         if (this.state.lastIntervalSampleAtMs !== nowMs) {
@@ -406,8 +496,11 @@ export class TokenMoveEngine {
           }
         }
       }
-    } else if (this.clearIntervalSampleAnchor()) {
-      changed = true;
+    } else {
+      this.verifiedInactiveSinceMs = null;
+      if (this.clearIntervalSampleAnchor()) {
+        changed = true;
+      }
     }
 
     if (changed) {
@@ -821,6 +914,7 @@ export class TokenMoveEngine {
     this.state.lastNotifiedAtMs = null;
     this.state.activeIntervalElapsedMs = 0;
     this.state.lastIntervalSampleAtMs = null;
+    this.pendingIdleActiveMs = 0;
     this.state.stats.completedCount += 1;
     this.state.updatedAtMs = nowMs;
 
@@ -999,6 +1093,7 @@ export class TokenMoveEngine {
     if (effectiveChanged) {
       this.advanceTimers(nowMs);
       this.state.lastIntervalSampleAtMs = null;
+      this.pendingIdleActiveMs = 0;
       if (this.state.phase === "CHARGING" || this.state.phase === "COOLDOWN") {
         this.state.activeIntervalElapsedMs = 0;
         this.state.cycleGeneration += 1;
@@ -1045,6 +1140,7 @@ export class TokenMoveEngine {
     };
     this.advanceTimers(nowMs);
     this.state.lastIntervalSampleAtMs = null;
+    this.pendingIdleActiveMs = 0;
 
     if (this.state.phase === "CHARGING" || this.state.phase === "COOLDOWN") {
       this.state.activeIntervalElapsedMs = 0;

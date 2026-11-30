@@ -1,0 +1,299 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  buildCameraConstraintCandidates,
+  isCameraSecureContext,
+  mapCameraError,
+  resolveEffectiveFacingMode,
+} from "../src/studio/web/camera.js";
+import {
+  EXERCISE_CATALOG,
+  resolveExerciseIdFromQuery,
+} from "../src/studio/web/exercises/catalog.js";
+import {
+  VOICE_CLIP_DEFINITIONS,
+  getVoiceClipUrl,
+  resolveVoiceClipUrl,
+} from "../src/studio/web/voice-clips.js";
+
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+
+test("buildCameraConstraintCandidates orders portrait/landscape and front/rear fallbacks cleanly", () => {
+  const landscapeFront = buildCameraConstraintCandidates("user", false);
+  assert.deepEqual(landscapeFront, [
+    {
+      video: {
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        facingMode: "user",
+      },
+      audio: false,
+    },
+    {
+      video: { facingMode: "user" },
+      audio: false,
+    },
+    {
+      video: true,
+      audio: false,
+    },
+  ]);
+
+  const portraitRear = buildCameraConstraintCandidates("environment", true);
+  assert.deepEqual(portraitRear, [
+    {
+      video: {
+        width: { ideal: 480 },
+        height: { ideal: 640 },
+        facingMode: "environment",
+      },
+      audio: false,
+    },
+    {
+      video: { facingMode: "environment" },
+      audio: false,
+    },
+    {
+      video: true,
+      audio: false,
+    },
+  ]);
+});
+
+test("isCameraSecureContext and mapCameraError provide clear HTTPS guidance for mobile browsers", () => {
+  assert.equal(isCameraSecureContext({ isSecureContext: false }), false);
+  assert.equal(isCameraSecureContext({ isSecureContext: true }), true);
+  assert.equal(
+    isCameraSecureContext({
+      location: { protocol: "http:", hostname: "192.168.1.25" },
+    }),
+    false,
+  );
+  assert.equal(
+    isCameraSecureContext({
+      location: { protocol: "https:", hostname: "tokenmove.deepdrink.ai" },
+    }),
+    true,
+  );
+  assert.equal(
+    isCameraSecureContext({
+      location: { protocol: "http:", hostname: "127.0.0.1" },
+    }),
+    true,
+  );
+
+  const insecureMsg = mapCameraError(
+    { name: "NotSupportedError" },
+    { isSecureContext: false },
+  );
+  assert.match(insecureMsg, /HTTPS/);
+  assert.match(insecureMsg, /127\.0\.0\.1/);
+
+  const missingGetUserMediaMsg = mapCameraError(
+    new Error("getUserMedia is not available in this browser context"),
+  );
+  assert.match(missingGetUserMediaMsg, /HTTPS/);
+
+  assert.match(
+    mapCameraError({ name: "NotAllowedError" }, { isSecureContext: true }),
+    /权限被拒绝/,
+  );
+  assert.match(
+    mapCameraError({ name: "NotFoundError" }, { isSecureContext: true }),
+    /没有找到可用摄像头/,
+  );
+  assert.match(
+    mapCameraError({ name: "NotReadableError" }, { isSecureContext: true }),
+    /占用/,
+  );
+});
+
+test("resolveVoiceClipUrl resolves root and nested /studio/ paths while keeping getVoiceClipUrl unchanged", () => {
+  assert.equal(
+    getVoiceClipUrl("start-overhead-reach"),
+    "/audio/start-overhead-reach.mp3",
+  );
+  assert.equal(
+    resolveVoiceClipUrl("start-overhead-reach"),
+    "/audio/start-overhead-reach.mp3",
+  );
+  assert.equal(
+    resolveVoiceClipUrl(
+      "start-overhead-reach",
+      "http://127.0.0.1:4193/app/audio.js",
+    ),
+    "http://127.0.0.1:4193/audio/start-overhead-reach.mp3",
+  );
+  assert.equal(
+    resolveVoiceClipUrl(
+      "rep-first",
+      "https://tokenmove.deepdrink.ai/studio/app/audio.js",
+    ),
+    "https://tokenmove.deepdrink.ai/studio/audio/rep-first.mp3",
+  );
+});
+
+test("exportStaticStudio writes self-contained static bundle and Cloudflare _headers", async (t) => {
+  const tempRoot = await fs.mkdtemp(
+    path.join(os.tmpdir(), "tokenmove-static-export-"),
+  );
+  t.after(async () => {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  });
+
+  const outDir = path.join(tempRoot, "docs", "studio");
+  const headersPath = path.join(tempRoot, "docs", "_headers");
+  const siblingFile = path.join(tempRoot, "docs", "index.html");
+  await fs.mkdir(path.dirname(siblingFile), { recursive: true });
+  await fs.writeFile(siblingFile, "<!-- keep me -->", "utf8");
+
+  const exporterMod = (await import(
+    pathToFileURL(path.join(REPO_ROOT, "scripts", "export-static-studio.mjs"))
+      .href
+  )) as {
+    exportStaticStudio: (options?: {
+      repoRoot?: string;
+      outDir?: string;
+      headersPath?: string;
+    }) => Promise<{ outDir: string; headersPath: string; fileCount: number }>;
+  };
+
+  const result = await exporterMod.exportStaticStudio({
+    repoRoot: REPO_ROOT,
+    outDir,
+    headersPath,
+  });
+
+  assert.equal(result.outDir, outDir);
+  assert.equal(result.headersPath, headersPath);
+  assert.ok(result.fileCount > 30);
+
+  // Sibling files in docs/ remain untouched
+  assert.equal(await fs.readFile(siblingFile, "utf8"), "<!-- keep me -->");
+
+  // index.html has static runtime meta, relative asset paths, and zero inline scripts
+  const html = await fs.readFile(path.join(outDir, "index.html"), "utf8");
+  assert.match(
+    html,
+    /<meta\s+name="tokenmove-runtime"\s+content="static"\s*\/?>/,
+  );
+  assert.match(html, /href="\.\/manifest\.webmanifest"/);
+  assert.match(html, /href="\.\/logo\.svg"/);
+  assert.match(html, /href="\.\/styles\.css"/);
+  assert.match(html, /src="\.\/app\/main\.js"/);
+  assert.match(html, /src="\.\/images\/author-douyin-qr\.png"/);
+  assert.doesNotMatch(html, /href="\/styles\.css"/);
+  assert.doesNotMatch(html, /src="\/app\/main\.js"/);
+
+  const scriptTags = html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) ?? [];
+  assert.equal(scriptTags.length, 1);
+  assert.match(scriptTags[0] ?? "", /src="\.\/app\/main\.js"/);
+  assert.match(scriptTags[0] ?? "", /><\/script>/);
+
+  // Manifest + QR + model + CSS + logo
+  const manifest = JSON.parse(
+    await fs.readFile(path.join(outDir, "manifest.webmanifest"), "utf8"),
+  ) as { display?: string; start_url?: string };
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.start_url, "./");
+
+  const qrStat = await fs.stat(
+    path.join(outDir, "images", "author-douyin-qr.png"),
+  );
+  assert.ok(qrStat.size > 1_000);
+
+  const modelStat = await fs.stat(
+    path.join(outDir, "models", "pose_landmarker_lite.task"),
+  );
+  assert.equal(modelStat.size, 5777746);
+
+  await fs.access(path.join(outDir, "styles.css"));
+  await fs.access(path.join(outDir, "logo.svg"));
+
+  // All 18 MP3 voice clips
+  for (const clip of VOICE_CLIP_DEFINITIONS) {
+    const stat = await fs.stat(path.join(outDir, "audio", clip.filename));
+    assert.ok(stat.size > 1024);
+  }
+
+  // MediaPipe bundle + 4 WASM files
+  await fs.access(path.join(outDir, "vendor", "mediapipe", "vision_bundle.mjs"));
+  for (const wasmFile of [
+    "vision_wasm_internal.js",
+    "vision_wasm_internal.wasm",
+    "vision_wasm_nosimd_internal.js",
+    "vision_wasm_nosimd_internal.wasm",
+  ]) {
+    const stat = await fs.stat(
+      path.join(outDir, "vendor", "mediapipe", "wasm", wasmFile),
+    );
+    assert.ok(stat.size > 0);
+  }
+
+  // App JS files exist and zero .map files copied
+  await fs.access(path.join(outDir, "app", "main.js"));
+  await fs.access(path.join(outDir, "app", "exercises", "catalog.js"));
+  async function findMaps(dir: string): Promise<string[]> {
+    const out: string[] = [];
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        out.push(...(await findMaps(full)));
+      } else if (entry.name.endsWith(".map")) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+  assert.deepEqual(await findMaps(path.join(outDir, "app")), []);
+
+  // Cloudflare _headers
+  const headers = await fs.readFile(headersPath, "utf8");
+  assert.match(headers, /^\/studio$/m);
+  assert.match(headers, /^\/studio\/\*/m);
+  assert.match(headers, /connect-src 'self'/);
+  assert.match(headers, /script-src 'self' 'wasm-unsafe-eval'/);
+  assert.match(headers, /Permissions-Policy: camera=\(self\), microphone=\(\)/);
+});
+
+test("resolveEffectiveFacingMode respects actual track facingMode when fallback occurs", () => {
+  const makeStream = (facingMode?: string) =>
+    ({
+      getVideoTracks: () => [
+        {
+          getSettings: () => (facingMode ? { facingMode } : {}),
+        },
+      ],
+    }) as unknown as MediaStream;
+
+  assert.equal(resolveEffectiveFacingMode(makeStream("user"), "environment"), "user");
+  assert.equal(
+    resolveEffectiveFacingMode(makeStream("environment"), "user"),
+    "environment",
+  );
+  assert.equal(
+    resolveEffectiveFacingMode(makeStream(undefined), "environment"),
+    "environment",
+  );
+  assert.equal(resolveEffectiveFacingMode(null, "user"), "user");
+});
+
+test("resolveExerciseIdFromQuery resolves valid exercise IDs and falls back cleanly", () => {
+  assert.equal(resolveExerciseIdFromQuery("punch-bag"), "punch-bag");
+  assert.equal(resolveExerciseIdFromQuery("  neck-tilt "), "neck-tilt");
+  assert.equal(resolveExerciseIdFromQuery("squat"), "squat");
+  assert.equal(
+    resolveExerciseIdFromQuery("unknown-id"),
+    EXERCISE_CATALOG[0]!.id,
+  );
+  assert.equal(resolveExerciseIdFromQuery(null), EXERCISE_CATALOG[0]!.id);
+  assert.equal(resolveExerciseIdFromQuery(undefined), EXERCISE_CATALOG[0]!.id);
+});

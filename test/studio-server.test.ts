@@ -105,6 +105,23 @@ test("studio server serves offline assets, CSP, same-origin completion, and reje
   assert.equal(mainJsRes.status, 200);
   assert.match(mainJsRes.headers.get("content-type") ?? "", /text\/javascript/);
 
+  // PWA manifest
+  const manifestRes = await fetch(`${baseUrl}/manifest.webmanifest`);
+  assert.equal(manifestRes.status, 200);
+  assert.match(
+    manifestRes.headers.get("content-type") ?? "",
+    /application\/manifest\+json/,
+  );
+  const manifestJson = (await manifestRes.json()) as {
+    name?: string;
+    display?: string;
+    start_url?: string;
+    scope?: string;
+  };
+  assert.equal(manifestJson.display, "standalone");
+  assert.equal(manifestJson.start_url, "./");
+  assert.equal(manifestJson.scope, "./");
+
   // Model binary
   const modelRes = await fetch(`${baseUrl}/models/pose_landmarker_lite.task`);
   assert.equal(modelRes.status, 200);
@@ -118,6 +135,17 @@ test("studio server serves offline assets, CSP, same-origin completion, and reje
   );
   assert.equal(wasmRes.status, 200);
   assert.equal(wasmRes.headers.get("content-type"), "application/wasm");
+
+  // Author Douyin QR image (explicit allowlist only)
+  const authorQrRes = await fetch(`${baseUrl}/images/author-douyin-qr.png`);
+  assert.equal(authorQrRes.status, 200);
+  assert.equal(authorQrRes.headers.get("content-type"), "image/png");
+  const qrBytes = new Uint8Array(await authorQrRes.arrayBuffer());
+  assert.ok(qrBytes.byteLength > 1_000);
+  assert.deepEqual(Array.from(qrBytes.slice(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
+
+  const unknownImgRes = await fetch(`${baseUrl}/images/not-allowed.png`);
+  assert.equal(unknownImgRes.status, 404);
 
   // Inactive breakId -> 409
   const inactiveRes = await fetch(`${baseUrl}/api/breaks/break_other/complete`, {

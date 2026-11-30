@@ -3,9 +3,11 @@ import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { chmodBestEffortOnWindows, renameWithRetry } from "./fs-atomic.js";
 import type { OriginPolicy, TokenMoveConfig, TriggerMode } from "./types.js";
 
-export const DEFAULT_INTERVAL_MS = 45 * 60_000;
+export const DEFAULT_INTERVAL_MS = 30 * 60_000;
+export const DEFAULT_NATURAL_BREAK_RESET_MS = 15 * 60_000;
 export const MIN_INTERVAL_MINUTES = 1;
 export const MAX_INTERVAL_MINUTES = 240;
 
@@ -14,14 +16,15 @@ export const DEFAULT_CONFIG: Readonly<TokenMoveConfig> = {
   daemonPort: 4193,
   thresholdTokens: 200_000,
   originPolicy: "gateway-only",
-  triggerMode: "token",
-  intervalMs: null,
+  triggerMode: "interval",
+  intervalMs: DEFAULT_INTERVAL_MS,
   activeWindowMs: 15 * 60_000,
   cooldownMs: 20 * 60_000,
   remindThrottleMs: 20 * 60_000,
   snoozeDurationMs: 30 * 60_000,
   pollIntervalMs: 5_000,
   maxIdleMs: 5 * 60_000,
+  naturalBreakResetMs: DEFAULT_NATURAL_BREAK_RESET_MS,
 };
 
 export function resolveTokenMoveHome(
@@ -100,6 +103,27 @@ function parseIntervalMs(raw: unknown): number | null {
   return clampPositiveInt(raw, DEFAULT_INTERVAL_MS, 1_000, 24 * 60 * 60_000);
 }
 
+function parseNaturalBreakResetMs(
+  raw: unknown,
+  fallback: number | null = DEFAULT_CONFIG.naturalBreakResetMs ?? null,
+): number | null {
+  if (raw === undefined) {
+    return fallback;
+  }
+  if (raw === null || raw === 0) {
+    return null;
+  }
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
+    return fallback;
+  }
+  return clampPositiveInt(
+    raw,
+    DEFAULT_NATURAL_BREAK_RESET_MS,
+    60_000,
+    24 * 60 * 60_000,
+  );
+}
+
 function buildConfigFromObject(rawObj: Record<string, unknown>): TokenMoveConfig {
   const parsedTriggerMode = parseTriggerMode(rawObj.triggerMode);
   let intervalMs = parseIntervalMs(rawObj.intervalMs);
@@ -169,6 +193,7 @@ function buildConfigFromObject(rawObj: Record<string, unknown>): TokenMoveConfig
       5_000,
       24 * 60 * 60_000,
     ),
+    naturalBreakResetMs: parseNaturalBreakResetMs(rawObj.naturalBreakResetMs),
   };
 }
 
@@ -247,7 +272,7 @@ export async function readConfigSettingsTxId(
 
 async function ensureConfigHomeDir(homeDir: string): Promise<void> {
   await fsPromises.mkdir(homeDir, { recursive: true, mode: 0o700 });
-  await fsPromises.chmod(homeDir, 0o700);
+  await chmodBestEffortOnWindows(homeDir, 0o700);
 }
 
 async function syncDirectory(dirPath: string): Promise<void> {
@@ -292,8 +317,8 @@ async function writeAtomicConfigFile(
     await fh.sync();
     await fh.close();
     fh = null;
-    await fsPromises.chmod(tmpPath, 0o600);
-    await fsPromises.rename(tmpPath, targetPath);
+    await chmodBestEffortOnWindows(tmpPath, 0o600);
+    await renameWithRetry(tmpPath, targetPath);
     await syncDirectory(dir);
   } catch (error) {
     if (fh !== null) {
@@ -399,7 +424,7 @@ export async function stageConfigPatch(
     await fh.sync();
     await fh.close();
     fh = null;
-    await fsPromises.chmod(stagedPath, 0o600);
+    await chmodBestEffortOnWindows(stagedPath, 0o600);
   } catch (error) {
     if (fh !== null) {
       await fh.close().catch(() => {});
@@ -412,7 +437,7 @@ export async function stageConfigPatch(
     stagedPath,
     targetPath,
     async commit() {
-      await fsPromises.rename(stagedPath, targetPath);
+      await renameWithRetry(stagedPath, targetPath);
       await syncDirectory(homeDir);
     },
     async abort() {

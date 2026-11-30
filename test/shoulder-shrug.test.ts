@@ -3,6 +3,10 @@ import test from "node:test";
 import { POSE_INDEX } from "../src/studio/web/exercises/pose-math.js";
 import { ShoulderShrugTracker } from "../src/studio/web/exercises/shoulder-shrug.js";
 import {
+  formatSessionGuidance,
+  resolveExerciseVisualTone,
+} from "../src/studio/web/hud.js";
+import {
   makePoseFrame,
   type LandmarkOverrides,
 } from "./support/pose.js";
@@ -252,4 +256,138 @@ test("ShoulderShrugTracker resets top hold on frame gap > MAX_FRAME_GAP_MS", () 
   const lowered = tracker.update(shrugFrame((t += 100), 0.25));
   assert.equal(lowered.phase, "ready");
   assert.equal(lowered.reps, 0);
+});
+
+test("ShoulderShrugTracker stays relaxed when user leans back from camera after clicking Start", () => {
+  const tracker = new ShoulderShrugTracker();
+
+  // Calibrate sitting slightly closer (shoulderScale = 0.60, neckGap = 0.24 => neckRatio = 0.40).
+  const closePose = (timestampMs: number) =>
+    makePoseFrame(
+      timestampMs,
+      {
+        [POSE_INDEX.NOSE]: { x: 0.5, y: 0.41 },
+        [POSE_INDEX.LEFT_EYE]: { x: 0.44, y: 0.35 },
+        [POSE_INDEX.RIGHT_EYE]: { x: 0.56, y: 0.35 },
+        [POSE_INDEX.LEFT_SHOULDER]: { x: 0.275, y: 0.59 },
+        [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.725, y: 0.59 },
+        [POSE_INDEX.LEFT_ELBOW]: { x: 0.22, y: 0.85 },
+        [POSE_INDEX.RIGHT_ELBOW]: { x: 0.78, y: 0.85 },
+        [POSE_INDEX.LEFT_WRIST]: { x: 0.22, y: 0.95 },
+        [POSE_INDEX.RIGHT_WRIST]: { x: 0.78, y: 0.95 },
+      },
+      { aspectRatio: 4 / 3 },
+    );
+
+  assert.equal(tracker.update(closePose(0)).phase, "calibrating");
+  const ready = tracker.update(closePose(400));
+  assert.equal(ready.phase, "ready");
+
+  // User sits 20% farther back into their chair (scale 0.48, neckGap 0.192, SAME neckRatio = 0.40).
+  // Previously raw (restNeckGap - neckGap) / shoulderScale jumped to +0.10 and trapped user in "up".
+  const leanedBack = tracker.update(
+    makePoseFrame(
+      550,
+      {
+        [POSE_INDEX.NOSE]: { x: 0.5, y: 0.398 },
+        [POSE_INDEX.LEFT_EYE]: { x: 0.452, y: 0.35 },
+        [POSE_INDEX.RIGHT_EYE]: { x: 0.548, y: 0.35 },
+        [POSE_INDEX.LEFT_SHOULDER]: { x: 0.32, y: 0.542 },
+        [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.68, y: 0.542 },
+        [POSE_INDEX.LEFT_ELBOW]: { x: 0.28, y: 0.78 },
+        [POSE_INDEX.RIGHT_ELBOW]: { x: 0.72, y: 0.78 },
+        [POSE_INDEX.LEFT_WRIST]: { x: 0.28, y: 0.9 },
+        [POSE_INDEX.RIGHT_WRIST]: { x: 0.72, y: 0.9 },
+      },
+      { aspectRatio: 4 / 3 },
+    ),
+  );
+  assert.equal(leanedBack.phase, "ready");
+  assert.ok(Math.abs(leanedBack.metrics["shrink"] ?? 1) < 1e-6);
+  assert.equal(leanedBack.progress, 0);
+});
+
+test("ShoulderShrugTracker ignores single-frame downward shoulder spike without ratcheting into stuck up state", () => {
+  const tracker = new ShoulderShrugTracker();
+  let t = calibrate(tracker, 0);
+
+  // Single-frame noisy spike where shoulderMid drops from 0.25 to 0.29 (+0.20 neckRatio).
+  const spike = tracker.update(shrugFrame((t += 100), 0.29));
+  assert.equal(spike.phase, "ready");
+
+  // Next frame returns to normal relaxed shoulderY = 0.25: must stay in ready, NOT falsely lock into up.
+  const backToNormal = tracker.update(shrugFrame((t += 100), 0.25));
+  assert.equal(backToNormal.phase, "ready");
+  assert.ok((backToNormal.metrics["shrink"] ?? 1) < 0.03);
+});
+
+test("ShoulderShrugTracker requires stable posture during calibration and emits target lines and tones", () => {
+  const tracker = new ShoulderShrugTracker();
+
+  const first = tracker.update(shrugFrame(0, 0.25));
+  assert.equal(first.phase, "calibrating");
+  assert.equal(
+    resolveExerciseVisualTone("shoulder-shrug", first.phase, first.gateOk, first.metrics),
+    "calibrating",
+  );
+
+  // Moving shoulders mid-calibration resets the 400ms timer.
+  const moved = tracker.update(shrugFrame(250, 0.235));
+  assert.equal(moved.phase, "calibrating");
+  const notYet = tracker.update(shrugFrame(500, 0.235));
+  assert.equal(notYet.phase, "calibrating");
+  const ready = tracker.update(shrugFrame(650, 0.235));
+  assert.equal(ready.phase, "ready");
+  assert.ok(typeof ready.metrics["targetLineY"] === "number");
+  assert.ok(typeof ready.metrics["restLineY"] === "number");
+  assert.ok(ready.metrics["targetLineY"]! < ready.metrics["restLineY"]!);
+  assert.equal(
+    resolveExerciseVisualTone("shoulder-shrug", ready.phase, ready.gateOk, ready.metrics),
+    "active",
+  );
+
+  // Mid-shrug gives explicit intermediate progress guidance; peak switches tone to success then return.
+  const mid = tracker.update(shrugFrame(750, 0.228));
+  assert.equal(mid.phase, "ready");
+  assert.match(
+    formatSessionGuidance(mid.guidance, undefined, mid.reps, {
+      exerciseId: "shoulder-shrug",
+      phase: mid.phase,
+      gateOk: mid.gateOk,
+      progress: mid.progress,
+      metrics: mid.metrics,
+    }),
+    /继续向上耸肩/,
+  );
+
+  const upHold = tracker.update(shrugFrame(850, 0.219));
+  assert.equal(upHold.phase, "up");
+  assert.equal(
+    resolveExerciseVisualTone("shoulder-shrug", upHold.phase, upHold.gateOk, upHold.metrics),
+    "success",
+  );
+
+  const upQualified = tracker.update(shrugFrame(1000, 0.219));
+  assert.equal(upQualified.phase, "up");
+  assert.equal(upQualified.metrics["qualified"], 1);
+  assert.equal(
+    resolveExerciseVisualTone(
+      "shoulder-shrug",
+      upQualified.phase,
+      upQualified.gateOk,
+      upQualified.metrics,
+    ),
+    "return",
+  );
+
+  const framingWarn = tracker.update(shrugFrame(1100, 0.235, { wristY: 0.15 }));
+  assert.equal(
+    resolveExerciseVisualTone(
+      "shoulder-shrug",
+      framingWarn.phase,
+      framingWarn.gateOk,
+      framingWarn.metrics,
+    ),
+    "warning",
+  );
 });

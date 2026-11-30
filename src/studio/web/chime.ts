@@ -11,8 +11,17 @@ const STEP_SCALE_HZ: readonly number[] = [
 
 let sharedAudioCtx: AudioContext | null = null;
 
+function getAudioContextConstructor(): typeof AudioContext | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const win = window as Window &
+    typeof globalThis & { webkitAudioContext?: typeof AudioContext };
+  return win.AudioContext ?? win.webkitAudioContext ?? null;
+}
+
 export function getSharedAudioContext(): AudioContext | null {
-  const AudioCtx = window.AudioContext;
+  const AudioCtx = getAudioContextConstructor();
   if (!AudioCtx) {
     return null;
   }
@@ -25,6 +34,29 @@ export function getSharedAudioContext(): AudioContext | null {
     });
   }
   return sharedAudioCtx;
+}
+
+export function unlockSharedAudioContext(): AudioContext | null {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) {
+      return null;
+    }
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => {
+        // Ignore resume failures; chimes are best-effort.
+      });
+    }
+    // iOS Safari requires playing a silent buffer synchronously inside the user gesture.
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+    return ctx;
+  } catch {
+    return null;
+  }
 }
 
 function scheduleTone(
@@ -79,6 +111,61 @@ export function playStepChime(
     scheduleTone(ctx, 1046.5, 0.16, 0.18, 0.11);
   } catch {
     // WebAudio chime is best-effort and must never interrupt tracking.
+  }
+}
+
+export function playPunchImpact(): void {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+
+    // Low-end punch thump: 160Hz -> 48Hz sine/triangle body impact.
+    const thumpOsc = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thumpOsc.type = "triangle";
+    thumpOsc.frequency.setValueAtTime(160, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(48, now + 0.11);
+
+    thumpGain.gain.setValueAtTime(0.0001, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.24, now + 0.008);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+
+    thumpOsc.connect(thumpGain);
+    thumpGain.connect(ctx.destination);
+    thumpOsc.start(now);
+    thumpOsc.stop(now + 0.15);
+
+    // Brief bandpassed noise smack for crisp leather bag contact.
+    const noiseLength = Math.max(1, Math.floor(ctx.sampleRate * 0.075));
+    const noiseBuffer = ctx.createBuffer(1, noiseLength, ctx.sampleRate);
+    const channelData = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < noiseLength; i += 1) {
+      channelData[i] = (Math.random() * 2 - 1) * (1 - i / noiseLength);
+    }
+
+    const noiseSource = ctx.createBufferSource();
+    noiseSource.buffer = noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(920, now);
+    filter.Q.setValueAtTime(1.3, now);
+
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.18, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+
+    noiseSource.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noiseSource.start(now);
+    noiseSource.stop(now + 0.08);
+  } catch {
+    // WebAudio punch impact is best-effort and must never interrupt tracking.
   }
 }
 
