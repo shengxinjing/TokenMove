@@ -8,7 +8,13 @@ import {
   resolveEffectiveFacingMode,
   startCamera,
 } from "./camera.js";
-import { playCompletionChime, playPunchImpact, playStepChime } from "./chime.js";
+import {
+  playCompletionChime,
+  playEnergyBlast,
+  playPunchImpact,
+  playStepChime,
+  playSwishSound,
+} from "./chime.js";
 import { isRepVoiceMilestone } from "./voice-clips.js";
 import {
   EXERCISE_CATALOG,
@@ -1602,6 +1608,34 @@ function createExerciseIconSvg(id: ExerciseId): SVGSVGElement {
         svgEl("path", { d: "M12 7.5l-1 5 4.5 2.8-1.5 5.2M11 12.5l-4 3 1.2 5" }),
       );
       break;
+    case "air-shot":
+      svg.append(
+        svgEl("circle", { cx: "12", cy: "12", r: "8" }),
+        svgEl("path", { d: "M4.5 12h15M12 4v16" }),
+        svgEl("path", { d: "M6.8 6.8c2.6 2.6 2.6 7.8 0 10.4M17.2 6.8c-2.6 2.6-2.6 7.8 0 10.4" }),
+      );
+      break;
+    case "iron-shoulder":
+      svg.append(
+        svgEl("circle", { cx: "12", cy: "6.5", r: "2.4" }),
+        svgEl("path", { d: "M7.5 12.5l9-2M12 11.5v7.5" }),
+        svgEl("path", { d: "M4 13l2.2-1.8M4 15.8l2.5-.6M19.8 9.2l-2 1.8M20 12.2l-2.4-.3" }),
+      );
+      break;
+    case "kamehameha":
+      svg.append(
+        svgEl("circle", { cx: "7.5", cy: "12", r: "3.2" }),
+        svgEl("path", { d: "M11.5 12h9M12.5 8.5l7.5 1M12.5 15.5l7.5-1" }),
+        svgEl("path", { d: "M4.5 7.5l1.5 1.5M4.5 16.5l1.5-1.5" }),
+      );
+      break;
+    case "ultraman-beam":
+      svg.append(
+        svgEl("path", { d: "M12 4v16M4 12h16" }),
+        svgEl("circle", { cx: "12", cy: "12", r: "2.4", fill: "currentColor" }),
+        svgEl("path", { d: "M16.5 5.5l1.8-1.8M16.5 18.5l1.8 1.8M7.5 5.5L5.7 3.7M7.5 18.5l-1.8 1.8" }),
+      );
+      break;
   }
 
   return svg;
@@ -1616,6 +1650,9 @@ function renderExerciseSelector(): void {
   const activeCount = EXERCISE_CATALOG.filter(
     (item) => item.category === "active",
   ).length;
+  const funCount = EXERCISE_CATALOG.filter(
+    (item) => item.category === "fun",
+  ).length;
 
   const groups: ReadonlyArray<{
     category: ExerciseDefinition["category"];
@@ -1629,6 +1666,10 @@ function renderExerciseSelector(): void {
     {
       category: "active",
       ...getExerciseGroupCopy("active", activeCount),
+    },
+    {
+      category: "fun",
+      ...getExerciseGroupCopy("fun", funCount),
     },
   ];
 
@@ -2301,8 +2342,18 @@ function startSessionLoops(
               snapshot.reps,
               snapshot.targetReps,
             );
-            if (selectedExerciseId === "punch-bag") {
+            if (
+              selectedExerciseId === "punch-bag" ||
+              selectedExerciseId === "iron-shoulder"
+            ) {
               playPunchImpact();
+            } else if (selectedExerciseId === "air-shot") {
+              playSwishSound();
+            } else if (
+              selectedExerciseId === "kamehameha" ||
+              selectedExerciseId === "ultraman-beam"
+            ) {
+              playEnergyBlast();
             } else {
               playStepChime(isMilestone ? "rep" : "tick");
             }

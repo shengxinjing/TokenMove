@@ -97,6 +97,10 @@ test("voice clip selection covers all exercises, milestones, cheers, and preload
   assert.equal(getStartClipId("side-bend"), "start-side-bend");
   assert.equal(getStartClipId("neck-tilt"), "start-neck-tilt");
   assert.equal(getStartClipId("punch-bag"), "start-punch-bag");
+  assert.equal(getStartClipId("air-shot"), "start-air-shot");
+  assert.equal(getStartClipId("iron-shoulder"), "start-iron-shoulder");
+  assert.equal(getStartClipId("kamehameha"), "start-kamehameha");
+  assert.equal(getStartClipId("ultraman-beam"), "start-ultraman-beam");
 
   assert.equal(VOICE_CHEER_INTERVAL, 5);
 

@@ -8,7 +8,11 @@ export type ExerciseId =
   | "chest-open"
   | "side-bend"
   | "neck-tilt"
-  | "punch-bag";
+  | "punch-bag"
+  | "air-shot"
+  | "iron-shoulder"
+  | "kamehameha"
+  | "ultraman-beam";
 
 export type GuidanceCode =
   | "no-pose"
@@ -58,7 +62,23 @@ export type GuidanceCode =
   | "punch-left"
   | "punch-right"
   | "punch-retract"
-  | "punch-wrong-hand";
+  | "punch-wrong-hand"
+  | "air-shot-ready"
+  | "air-shot-shoot"
+  | "air-shot-follow"
+  | "air-shot-reload"
+  | "iron-shoulder-ready"
+  | "iron-shoulder-left"
+  | "iron-shoulder-right"
+  | "iron-shoulder-switch"
+  | "kamehameha-charge"
+  | "kamehameha-charging"
+  | "kamehameha-blast"
+  | "kamehameha-fired"
+  | "ultraman-spread"
+  | "ultraman-cross"
+  | "ultraman-hold"
+  | "ultraman-fired";
 
 export interface PoseFrame {
   landmarks: readonly NormalizedLandmark[] | null;

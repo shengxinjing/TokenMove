@@ -105,6 +105,17 @@ export interface ExerciseOverlayVisualState {
   bagHitAtMs: number;
   bagHitDir: -1 | 1;
   bagCombo: number;
+  airShotAtMs: number;
+  airShotStartX: number;
+  airShotStartY: number;
+  airShotStreak: number;
+  shoulderBumpAtMs: number;
+  shoulderBumpDir: -1 | 1;
+  shoulderCombo: number;
+  blastFiredAtMs: number;
+  blastDir: -1 | 1;
+  blastOriginX: number;
+  blastOriginY: number;
 }
 
 export interface DrawPoseOverlayOptions {
@@ -124,6 +135,17 @@ export function createExerciseOverlayVisualState(): ExerciseOverlayVisualState {
     bagHitAtMs: 0,
     bagHitDir: 1,
     bagCombo: 0,
+    airShotAtMs: 0,
+    airShotStartX: 0,
+    airShotStartY: 0,
+    airShotStreak: 0,
+    shoulderBumpAtMs: 0,
+    shoulderBumpDir: 1,
+    shoulderCombo: 0,
+    blastFiredAtMs: 0,
+    blastDir: 1,
+    blastOriginX: 0,
+    blastOriginY: 0,
   };
 }
 
@@ -136,6 +158,17 @@ export function resetExerciseOverlayVisualState(
   state.bagHitAtMs = 0;
   state.bagHitDir = 1;
   state.bagCombo = 0;
+  state.airShotAtMs = 0;
+  state.airShotStartX = 0;
+  state.airShotStartY = 0;
+  state.airShotStreak = 0;
+  state.shoulderBumpAtMs = 0;
+  state.shoulderBumpDir = 1;
+  state.shoulderCombo = 0;
+  state.blastFiredAtMs = 0;
+  state.blastDir = 1;
+  state.blastOriginX = 0;
+  state.blastOriginY = 0;
 }
 
 export function updateExerciseOverlayVisualState(
@@ -159,6 +192,31 @@ export function updateExerciseOverlayVisualState(
       state.bagCombo = combo;
       const hitHand = exercise.metrics.lastHitHand ?? -1;
       state.bagHitDir = hitHand < 0 ? 1 : -1;
+    } else if (exercise.exerciseId === "air-shot") {
+      const streak = Math.max(
+        1,
+        Math.round(exercise.metrics.streak ?? exercise.reps),
+      );
+      state.toastText = oc.airShotSwishToast(exercise.reps, streak);
+      state.airShotAtMs = nowMs;
+      state.airShotStreak = streak;
+    } else if (exercise.exerciseId === "iron-shoulder") {
+      const combo = Math.max(
+        1,
+        Math.round(exercise.metrics.combo ?? exercise.reps),
+      );
+      state.toastText = oc.ironShoulderToast(exercise.reps, combo);
+      state.shoulderBumpAtMs = nowMs;
+      state.shoulderBumpDir = (exercise.metrics.lastBumpDir ?? 1) < 0 ? -1 : 1;
+      state.shoulderCombo = combo;
+    } else if (exercise.exerciseId === "kamehameha") {
+      state.toastText = oc.kamehamehaToast(exercise.reps);
+      state.blastFiredAtMs = nowMs;
+      state.blastDir = (exercise.metrics.lastBlastDir ?? 1) < 0 ? -1 : 1;
+    } else if (exercise.exerciseId === "ultraman-beam") {
+      state.toastText = oc.ultramanToast(exercise.reps);
+      state.blastFiredAtMs = nowMs;
+      state.blastDir = (exercise.metrics.lastVerticalSide ?? 1) < 0 ? -1 : 1;
     } else {
       state.toastText = oc.repDoneToast(exercise.reps);
     }
@@ -347,6 +405,48 @@ export function drawPoseOverlay(
       }
     }
 
+    if (exercise?.repCompleted && exerciseVisual) {
+      if (exercise.exerciseId === "air-shot") {
+        const wx = exercise.metrics.activeWristX;
+        const wy = exercise.metrics.activeWristY;
+        if (typeof wx === "number" && typeof wy === "number") {
+          const launchPt = projectPoint({ x: wx, y: wy, z: 0, visibility: 1 });
+          exerciseVisual.airShotStartX = launchPt.x;
+          exerciseVisual.airShotStartY = launchPt.y;
+        } else {
+          exerciseVisual.airShotStartX = rect.width * 0.56;
+          exerciseVisual.airShotStartY = rect.height * 0.42;
+        }
+      } else if (exercise.exerciseId === "kamehameha") {
+        const hx = exercise.metrics.handMidX;
+        const hy = exercise.metrics.handMidY;
+        if (typeof hx === "number" && typeof hy === "number") {
+          const originPt = projectPoint({ x: hx, y: hy, z: 0, visibility: 1 });
+          exerciseVisual.blastOriginX = originPt.x;
+          exerciseVisual.blastOriginY = originPt.y;
+        } else {
+          exerciseVisual.blastOriginX = rect.width * 0.5;
+          exerciseVisual.blastOriginY = rect.height * 0.52;
+        }
+        const rawDir: -1 | 1 = (exercise.metrics.lastBlastDir ?? 1) < 0 ? -1 : 1;
+        exerciseVisual.blastDir = mirrored ? rawDir : rawDir < 0 ? 1 : -1;
+      } else if (exercise.exerciseId === "ultraman-beam") {
+        const bx = exercise.metrics.beamOriginX;
+        const by = exercise.metrics.beamOriginY;
+        if (typeof bx === "number" && typeof by === "number") {
+          const originPt = projectPoint({ x: bx, y: by, z: 0, visibility: 1 });
+          exerciseVisual.blastOriginX = originPt.x;
+          exerciseVisual.blastOriginY = originPt.y;
+        } else {
+          exerciseVisual.blastOriginX = rect.width * 0.5;
+          exerciseVisual.blastOriginY = rect.height * 0.46;
+        }
+      } else if (exercise.exerciseId === "iron-shoulder") {
+        const rawDir: -1 | 1 = (exercise.metrics.lastBumpDir ?? 1) < 0 ? -1 : 1;
+        exerciseVisual.shoulderBumpDir = mirrored ? rawDir : rawDir < 0 ? 1 : -1;
+      }
+    }
+
     if (exercise && tonePalette) {
       drawExerciseTargetZones(
         ctx,
@@ -401,7 +501,8 @@ export function drawPoseOverlay(
       const isShoulderBar =
         (exercise?.exerciseId === "shoulder-shrug" ||
           exercise?.exerciseId === "side-bend" ||
-          exercise?.exerciseId === "neck-tilt") &&
+          exercise?.exerciseId === "neck-tilt" ||
+          exercise?.exerciseId === "iron-shoulder") &&
         startIdx === POSE_INDEX.LEFT_SHOULDER &&
         endIdx === POSE_INDEX.RIGHT_SHOULDER;
       const isHipBar =
@@ -414,6 +515,12 @@ export function drawPoseOverlay(
           (startIdx === POSE_INDEX.LEFT_ELBOW && endIdx === POSE_INDEX.LEFT_WRIST) ||
           (startIdx === POSE_INDEX.RIGHT_SHOULDER && endIdx === POSE_INDEX.RIGHT_ELBOW) ||
           (startIdx === POSE_INDEX.RIGHT_ELBOW && endIdx === POSE_INDEX.RIGHT_WRIST));
+      const isFunForearm =
+        (exercise?.exerciseId === "air-shot" ||
+          exercise?.exerciseId === "kamehameha" ||
+          exercise?.exerciseId === "ultraman-beam") &&
+        ((startIdx === POSE_INDEX.LEFT_ELBOW && endIdx === POSE_INDEX.LEFT_WRIST) ||
+          (startIdx === POSE_INDEX.RIGHT_ELBOW && endIdx === POSE_INDEX.RIGHT_WRIST));
       const isSideBendOuterArm =
         sideBendOuterIsLeft !== null &&
         (sideBendOuterIsLeft
@@ -425,6 +532,7 @@ export function drawPoseOverlay(
         isShoulderBar ||
         isHipBar ||
         isChestOpenArm ||
+        isFunForearm ||
         isSideBendOuterArm;
 
       ctx.save();
@@ -465,7 +573,8 @@ export function drawPoseOverlay(
       const isPrimaryShoulder =
         (exercise?.exerciseId === "shoulder-shrug" ||
           exercise?.exerciseId === "side-bend" ||
-          exercise?.exerciseId === "neck-tilt") &&
+          exercise?.exerciseId === "neck-tilt" ||
+          exercise?.exerciseId === "iron-shoulder") &&
         (idx === POSE_INDEX.LEFT_SHOULDER || idx === POSE_INDEX.RIGHT_SHOULDER);
       const isPrimaryHip =
         exercise?.exerciseId === "squat" &&
@@ -2234,6 +2343,825 @@ function drawExerciseTargetZones(
     ctx.restore();
     return;
   }
+
+  if (exercise.exerciseId === "air-shot") {
+    const ocShot = getOverlayCopy();
+    const isCompact = height < 380 || width < 460;
+    const shotElapsed =
+      exerciseVisual && exerciseVisual.airShotAtMs > 0
+        ? Math.max(0, nowMs - exerciseVisual.airShotAtMs)
+        : -1;
+    const shotDurationMs = 760;
+    const isShotFlying = shotElapsed >= 0 && shotElapsed < shotDurationMs;
+    const swishElapsed = shotElapsed - 420;
+    const isSwishFlash = swishElapsed >= 0 && swishElapsed < 360;
+
+    // 1. Subtle release height line & chest load pocket guide.
+    const releaseLineY = exercise.metrics.releaseLineY;
+    if (typeof releaseLineY === "number" && Number.isFinite(releaseLineY)) {
+      const ry = clamp(projectY(releaseLineY), 54, height - 110);
+      const hotRelease =
+        isShotFlying || (exercise.metrics.shotProgress ?? 0) >= 0.85;
+      ctx.save();
+      ctx.setLineDash([7, 6]);
+      ctx.lineWidth = hotRelease ? 2.2 : 1.4;
+      ctx.strokeStyle = hotRelease
+        ? "rgba(46, 230, 166, 0.85)"
+        : "rgba(255, 184, 77, 0.52)";
+      ctx.beginPath();
+      ctx.moveTo(clamp(width * 0.28, 120, width - 160), ry);
+      ctx.lineTo(clamp(width * 0.78, 180, width - 135), ry);
+      ctx.stroke();
+      ctx.restore();
+      drawGuideLineTag(
+        ctx,
+        clamp(width * 0.28, 120, width - 160),
+        ry - 12,
+        ocShot.airShotReleaseLine,
+        hotRelease ? "#2EE6A6" : "#FFB84D",
+        width,
+        "left",
+      );
+    }
+
+    const loadLineY = exercise.metrics.loadLineY;
+    if (
+      (exercise.phase === "awaiting-load" || exercise.phase === "reloading") &&
+      typeof loadLineY === "number" &&
+      Number.isFinite(loadLineY)
+    ) {
+      const ly = clamp(projectY(loadLineY), 100, height - 46);
+      ctx.save();
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+      ctx.beginPath();
+      ctx.moveTo(width * 0.34, ly);
+      ctx.lineTo(width * 0.66, ly);
+      ctx.stroke();
+      ctx.restore();
+      drawGuideLineTag(
+        ctx,
+        width * 0.34,
+        ly + 13,
+        ocShot.airShotPocketLine,
+        "#38BDF8",
+        width,
+        "left",
+      );
+    }
+
+    // 2. Cartoon basketball backboard, rim, and animated swishing net in upper-left.
+    const hoopX = clamp(width * 0.17, isCompact ? 56 : 74, isCompact ? 115 : 155);
+    const hoopY = clamp(height * 0.28, isCompact ? 76 : 94, isCompact ? 124 : 150);
+    const boardW = isCompact ? 62 : 78;
+    const boardH = isCompact ? 42 : 52;
+    const rimW = isCompact ? 38 : 48;
+    const netH = isCompact ? 24 : 30;
+    const netRipple = isSwishFlash
+      ? Math.sin((swishElapsed / 360) * Math.PI * 2.5) *
+        (1 - swishElapsed / 360) *
+        7
+      : 0;
+
+    ctx.save();
+    ctx.translate(hoopX, hoopY);
+
+    // Backboard with cartoon bold outline and inner target box.
+    drawRoundedRectPath(ctx, -boardW / 2, -boardH + 6, boardW, boardH, 9);
+    ctx.fillStyle = isSwishFlash
+      ? "rgba(236, 253, 245, 0.94)"
+      : "rgba(255, 255, 255, 0.88)";
+    ctx.fill();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = "#1A1D2E";
+    ctx.stroke();
+
+    // Inner shooter's square
+    const sqW = boardW * 0.44;
+    const sqH = boardH * 0.42;
+    ctx.strokeStyle = isSwishFlash ? "#2EE6A6" : "#FF6B4A";
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(-sqW / 2, -sqH - 2, sqW, sqH);
+
+    // Cross-hatched nylon net below rim
+    const topHalf = rimW / 2;
+    const botHalf = topHalf * 0.62;
+    ctx.strokeStyle = isSwishFlash
+      ? "rgba(46, 230, 166, 0.95)"
+      : "rgba(248, 250, 252, 0.9)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-topHalf + 2, 2);
+    ctx.quadraticCurveTo(-botHalf - netRipple, netH * 0.55, -botHalf + netRipple * 0.5, netH);
+    ctx.moveTo(topHalf - 2, 2);
+    ctx.quadraticCurveTo(botHalf + netRipple, netH * 0.55, botHalf + netRipple * 0.5, netH);
+    const strands = 4;
+    for (let i = 1; i < strands; i += 1) {
+      const f = i / strands;
+      const xTop = -topHalf + rimW * f;
+      const xBot = -botHalf + botHalf * 2 * f + netRipple * 0.45;
+      ctx.moveTo(xTop, 2);
+      ctx.lineTo(xBot, netH);
+    }
+    ctx.moveTo(-topHalf * 0.84, netH * 0.45);
+    ctx.lineTo(topHalf * 0.84 + netRipple * 0.35, netH * 0.45);
+    ctx.moveTo(-botHalf * 1.06, netH * 0.82);
+    ctx.lineTo(botHalf * 1.06 + netRipple * 0.45, netH * 0.82);
+    ctx.stroke();
+
+    // Orange rim ring
+    ctx.beginPath();
+    ctx.ellipse(0, 2, topHalf, 4.5, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = "#1A1D2E";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = "#FF5A36";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Swish burst sparkles + floating label
+    if (isSwishFlash) {
+      const k = swishElapsed / 360;
+      const alpha = Math.max(0, 1 - k);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      for (let i = 0; i < 8; i += 1) {
+        const ang = (i / 8) * Math.PI * 2 + k * 0.6;
+        const r1 = 16 + k * 14;
+        const r2 = 24 + k * 34;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * r1, Math.sin(ang) * r1 + 4);
+        ctx.lineTo(Math.cos(ang) * r2, Math.sin(ang) * r2 + 4);
+        ctx.strokeStyle = i % 2 === 0 ? "#2EE6A6" : "#FFB84D";
+        ctx.lineWidth = 2.6 * (1 - k * 0.5);
+        ctx.stroke();
+      }
+      ctx.font = `800 ${isCompact ? 11 : 12}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
+      ctx.fillStyle = "#2EE6A6";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ocShot.airShotHoopLabel, 0, -boardH - 8 - k * 12);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 3. Flying basketball parabola OR held basketball at active shooting wrist.
+    const ballR = isCompact ? 13 : 16;
+    if (isShotFlying && exerciseVisual) {
+      const u = shotElapsed / shotDurationMs;
+      const startX =
+        exerciseVisual.airShotStartX > 0
+          ? exerciseVisual.airShotStartX
+          : width * 0.56;
+      const startY =
+        exerciseVisual.airShotStartY > 0
+          ? exerciseVisual.airShotStartY
+          : height * 0.42;
+      const rimX = hoopX;
+      const rimY = hoopY + 2;
+
+      if (u <= 0.62) {
+        const tArc = u / 0.62;
+        const ctrlX = (startX + rimX) * 0.5;
+        const ctrlY = Math.min(startY, rimY) - Math.max(68, height * 0.22);
+        const inv = 1 - tArc;
+        const bx = inv * inv * startX + 2 * inv * tArc * ctrlX + tArc * tArc * rimX;
+        const by = inv * inv * startY + 2 * inv * tArc * ctrlY + tArc * tArc * rimY;
+
+        // Dotted arc preview trail
+        ctx.save();
+        ctx.setLineDash([4, 6]);
+        ctx.strokeStyle = "rgba(255, 184, 77, 0.55)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.quadraticCurveTo(ctrlX, ctrlY, rimX, rimY);
+        ctx.stroke();
+        ctx.restore();
+
+        drawCartoonBasketball(ctx, bx, by, ballR * (1 - tArc * 0.14), u * Math.PI * 5);
+      } else {
+        // Drop cleanly through the net and fade out
+        const tDrop = (u - 0.62) / 0.38;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - tDrop);
+        drawCartoonBasketball(
+          ctx,
+          rimX + Math.sin(tDrop * Math.PI) * 3,
+          rimY + tDrop * (netH + 26),
+          ballR * 0.84,
+          u * Math.PI * 5,
+        );
+        ctx.restore();
+      }
+    } else if (
+      exercise.gateOk &&
+      exercise.phase !== "reloading" &&
+      typeof exercise.metrics.activeWristX === "number" &&
+      typeof exercise.metrics.activeWristY === "number"
+    ) {
+      const handPt = projectPoint({
+        x: exercise.metrics.activeWristX,
+        y: exercise.metrics.activeWristY,
+        z: 0,
+        visibility: 1,
+      });
+      const heldY = handPt.y - ballR * 0.65;
+      const shotProg = clamp(exercise.metrics.shotProgress ?? 0, 0, 1);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(handPt.x, heldY, ballR + 5 + pulse * 4, 0, Math.PI * 2);
+      ctx.fillStyle =
+        shotProg >= 0.7
+          ? "rgba(46, 230, 166, 0.22)"
+          : "rgba(255, 184, 77, 0.2)";
+      ctx.fill();
+      ctx.restore();
+      drawCartoonBasketball(ctx, handPt.x, heldY, ballR, nowMs / 520);
+    }
+
+    return;
+  }
+
+  if (exercise.exerciseId === "iron-shoulder") {
+    const leftShoulder = landmarks[POSE_INDEX.LEFT_SHOULDER];
+    const rightShoulder = landmarks[POSE_INDEX.RIGHT_SHOULDER];
+    if (!leftShoulder || !rightShoulder) {
+      return;
+    }
+    const ocIron = getOverlayCopy();
+    const isCompact = height < 380 || width < 460;
+    const shoulderMid = midpoint(leftShoulder, rightShoulder);
+    const scale = Math.max(
+      0.05,
+      exercise.metrics.shoulderScale ??
+        aspectDistance(leftShoulder, rightShoulder, aspectRatio),
+    );
+    const safeAspect = aspectRatio > 0 ? aspectRatio : 1;
+    const baselineRawX = exercise.metrics.baselineMidRawX ?? shoulderMid.x;
+    const threshold = exercise.metrics.bumpThreshold ?? 0.22;
+
+    const basePt = projectPoint({
+      x: baselineRawX,
+      y: shoulderMid.y,
+      z: 0,
+      visibility: 1,
+    });
+    const lsPt = projectPoint(leftShoulder);
+    const rsPt = projectPoint(rightShoulder);
+    const shoulderPxW = Math.max(60, Math.abs(lsPt.x - rsPt.x));
+
+    // Exact WYSIWYG target pad X for left (-1) and right (+1) shoulder bump directions.
+    const rawPadOffset = ((threshold + 0.56) * scale) / safeAspect;
+    const leftPadTarget = projectPoint({
+      x: baselineRawX + rawPadOffset,
+      y: shoulderMid.y,
+      z: 0,
+      visibility: 1,
+    });
+    const rightPadTarget = projectPoint({
+      x: baselineRawX - rawPadOffset,
+      y: shoulderMid.y,
+      z: 0,
+      visibility: 1,
+    });
+
+    const bumpElapsed =
+      exerciseVisual && exerciseVisual.shoulderBumpAtMs > 0
+        ? Math.max(0, nowMs - exerciseVisual.shoulderBumpAtMs)
+        : -1;
+    const isBumpFlash = bumpElapsed >= 0 && bumpElapsed < 420;
+    const targetSide = (exercise.metrics.targetSide ?? -1) < 0 ? -1 : 1;
+    const armedLeft = (exercise.metrics.armedLeft ?? 1) >= 1;
+    const armedRight = (exercise.metrics.armedRight ?? 1) >= 1;
+    const padW = isCompact ? 20 : 24;
+    const padH = clamp(shoulderPxW * 0.56, 62, 108);
+
+    // Center dashed calibration axis.
+    ctx.save();
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = exercise.phase === "calibrating" ? 2.2 : 1.4;
+    ctx.strokeStyle =
+      exercise.phase === "calibrating"
+        ? "rgba(56, 189, 248, 0.85)"
+        : "rgba(226, 232, 240, 0.35)";
+    ctx.beginPath();
+    ctx.moveTo(basePt.x, clamp(basePt.y - padH * 0.72, 54, height - 100));
+    ctx.lineTo(basePt.x, clamp(basePt.y + padH * 0.72, 110, height - 24));
+    ctx.stroke();
+    ctx.restore();
+
+    const pads: ReadonlyArray<{
+      dir: -1 | 1;
+      px: number;
+      py: number;
+      armed: boolean;
+      isTarget: boolean;
+      label: string;
+    }> = [
+      {
+        dir: -1,
+        px: clamp(leftPadTarget.x, 36, width - 36),
+        py: clamp(leftPadTarget.y, 92, height - 72),
+        armed: armedLeft,
+        isTarget: targetSide < 0,
+        label: ocIron.ironShoulderPadLeft,
+      },
+      {
+        dir: 1,
+        px: clamp(rightPadTarget.x, 36, width - 36),
+        py: clamp(rightPadTarget.y, 92, height - 72),
+        armed: armedRight,
+        isTarget: targetSide > 0,
+        label: ocIron.ironShoulderPadRight,
+      },
+    ];
+
+    for (const pad of pads) {
+      const hitThisPad =
+        isBumpFlash &&
+        ((pad.px < basePt.x && (exerciseVisual?.shoulderBumpDir ?? 1) < 0) ||
+          (pad.px >= basePt.x && (exerciseVisual?.shoulderBumpDir ?? 1) > 0));
+      const hitK = hitThisPad ? bumpElapsed / 420 : 0;
+      const screenDir = pad.px < basePt.x ? -1 : 1;
+      const recoil = hitThisPad ? Math.sin(hitK * Math.PI) * 16 * screenDir : 0;
+      const drawX = pad.px + recoil;
+
+      ctx.save();
+      const padColor = hitThisPad
+        ? "#2EE6A6"
+        : pad.isTarget && pad.armed
+          ? "#FFB84D"
+          : pad.armed
+            ? "rgba(255, 107, 74, 0.7)"
+            : "rgba(148, 163, 184, 0.4)";
+
+      if (pad.isTarget && pad.armed && exercise.phase !== "calibrating") {
+        ctx.shadowColor = "rgba(255, 184, 77, 0.75)";
+        ctx.shadowBlur = 12 + pulse * 6;
+      }
+
+      drawRoundedRectPath(ctx, drawX - padW / 2, pad.py - padH / 2, padW, padH, 11);
+      ctx.fillStyle = hitThisPad
+        ? "rgba(46, 230, 166, 0.42)"
+        : pad.isTarget && pad.armed
+          ? "rgba(255, 184, 77, 0.26)"
+          : "rgba(15, 23, 42, 0.65)";
+      ctx.fill();
+      ctx.lineWidth = hitThisPad ? 3 : 2.2;
+      ctx.strokeStyle = padColor;
+      ctx.stroke();
+
+      // Inner bumper chevron bars
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = padColor;
+      ctx.fillRect(drawX - 2.5, pad.py - padH * 0.28, 5, padH * 0.56);
+
+      // Impact shockwave + bouncing mini basketball on hit!
+      if (hitThisPad) {
+        const alpha = Math.max(0, 1 - hitK);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.arc(drawX, pad.py, 16 + hitK * 48, 0, Math.PI * 2);
+        ctx.lineWidth = 3.5 * (1 - hitK * 0.6);
+        ctx.strokeStyle = "#FFB84D";
+        ctx.stroke();
+
+        for (let i = 0; i < 8; i += 1) {
+          const ang = (i / 8) * Math.PI * 2 + 0.3;
+          const r1 = 14 + hitK * 14;
+          const r2 = 24 + hitK * 42;
+          ctx.beginPath();
+          ctx.moveTo(drawX + Math.cos(ang) * r1, pad.py + Math.sin(ang) * r1);
+          ctx.lineTo(drawX + Math.cos(ang) * r2, pad.py + Math.sin(ang) * r2);
+          ctx.strokeStyle = i % 2 === 0 ? "#2EE6A6" : "#FF6B4A";
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+        }
+
+        // Bouncing mini basketball easter egg
+        drawCartoonBasketball(
+          ctx,
+          drawX + screenDir * (14 + hitK * 22),
+          pad.py - 28 - Math.sin(hitK * Math.PI) * 26,
+          10,
+          hitK * Math.PI * 4,
+        );
+        ctx.restore();
+      }
+      ctx.restore();
+
+      if (exercise.phase !== "calibrating") {
+        drawGuideLineTag(
+          ctx,
+          drawX,
+          pad.py - padH / 2 - 14,
+          pad.label,
+          hitThisPad ? "#2EE6A6" : pad.isTarget ? "#FFB84D" : "rgba(226, 232, 240, 0.7)",
+          width,
+          screenDir < 0 ? "left" : "right",
+        );
+      }
+    }
+
+    return;
+  }
+
+  if (exercise.exerciseId === "kamehameha") {
+    const ocKame = getOverlayCopy();
+    const isCompact = height < 380 || width < 460;
+    const blastElapsed =
+      exerciseVisual && exerciseVisual.blastFiredAtMs > 0
+        ? Math.max(0, nowMs - exerciseVisual.blastFiredAtMs)
+        : -1;
+    const isBlasting = blastElapsed >= 0 && blastElapsed < 720;
+
+    // 1. Glowing plasma orb cupped between both hands during charging / charged.
+    if (
+      (exercise.phase === "charging" || exercise.phase === "charged") &&
+      typeof exercise.metrics.handMidX === "number" &&
+      typeof exercise.metrics.handMidY === "number"
+    ) {
+      const orbPt = projectPoint({
+        x: exercise.metrics.handMidX,
+        y: exercise.metrics.handMidY,
+        z: 0,
+        visibility: 1,
+      });
+      const chargeProg = clamp(exercise.metrics.chargeProgress ?? 0.3, 0, 1);
+      const isFull = exercise.phase === "charged";
+      const orbR = (isCompact ? 14 : 18) + chargeProg * (isCompact ? 16 : 22) + (isFull ? pulse * 6 : 0);
+
+      ctx.save();
+      const aura = ctx.createRadialGradient(
+        orbPt.x,
+        orbPt.y,
+        orbR * 0.12,
+        orbPt.x,
+        orbPt.y,
+        orbR * 1.9,
+      );
+      aura.addColorStop(0, "rgba(255, 255, 255, 0.98)");
+      aura.addColorStop(0.35, "rgba(125, 211, 252, 0.92)");
+      aura.addColorStop(0.68, "rgba(14, 165, 233, 0.52)");
+      aura.addColorStop(1, "rgba(14, 165, 233, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(orbPt.x, orbPt.y, orbR * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crackling electric lightning arcs around energy sphere
+      const boltCount = isFull ? 6 : 4;
+      ctx.strokeStyle = isFull ? "#E0F2FE" : "#7DD3FC";
+      ctx.lineWidth = isFull ? 2.2 : 1.6;
+      for (let i = 0; i < boltCount; i += 1) {
+        const baseAng = (i / boltCount) * Math.PI * 2 + nowMs / 180;
+        const rInner = orbR * 0.72;
+        const rMid = orbR * 1.18;
+        const rOut = orbR * 1.55;
+        ctx.beginPath();
+        ctx.moveTo(
+          orbPt.x + Math.cos(baseAng) * rInner,
+          orbPt.y + Math.sin(baseAng) * rInner,
+        );
+        ctx.lineTo(
+          orbPt.x + Math.cos(baseAng + 0.16) * rMid,
+          orbPt.y + Math.sin(baseAng + 0.16) * rMid,
+        );
+        ctx.lineTo(
+          orbPt.x + Math.cos(baseAng - 0.08) * rOut,
+          orbPt.y + Math.sin(baseAng - 0.08) * rOut,
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      drawGuideLineTag(
+        ctx,
+        orbPt.x,
+        clamp(orbPt.y - orbR - 18, 56, height - 80),
+        isFull ? ocKame.kamehamehaBlastNow : ocKame.kamehamehaChargeOrb,
+        isFull ? "#2EE6A6" : "#38BDF8",
+        width,
+        orbPt.x > width * 0.55 ? "right" : "left",
+      );
+    }
+
+    // 2. Massive anime Kamehameha energy beam across the screen on blast!
+    if (isBlasting && exerciseVisual) {
+      const k = blastElapsed / 720;
+      const env = k < 0.18 ? k / 0.18 : Math.max(0, 1 - (k - 0.18) / 0.82);
+      const originX =
+        exerciseVisual.blastOriginX > 0
+          ? exerciseVisual.blastOriginX
+          : width * 0.5;
+      const originY =
+        exerciseVisual.blastOriginY > 0
+          ? exerciseVisual.blastOriginY
+          : height * 0.52;
+      const dir = exerciseVisual.blastDir;
+      const endX = dir > 0 ? width + 40 : -40;
+      const reachX = originX + (endX - originX) * clamp(k * 4.5, 0.2, 1);
+      const beamHalfH = (isCompact ? 26 : 36) * (0.55 + env * 0.65);
+
+      ctx.save();
+      ctx.globalAlpha = clamp(env * 1.25, 0, 1);
+
+      // Outer sky aura beam
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(originX, originY);
+      ctx.lineTo(reachX, originY);
+      ctx.strokeStyle = "rgba(14, 165, 233, 0.55)";
+      ctx.lineWidth = beamHalfH * 2.5;
+      ctx.stroke();
+
+      // Electric cyan mid core
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.9)";
+      ctx.lineWidth = beamHalfH * 1.45;
+      ctx.stroke();
+
+      // Blinding white inner beam
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = beamHalfH * 0.68;
+      ctx.stroke();
+
+      // Muzzle flare sphere at hands
+      const flareR = beamHalfH * 1.45;
+      const flareGrad = ctx.createRadialGradient(
+        originX,
+        originY,
+        4,
+        originX,
+        originY,
+        flareR,
+      );
+      flareGrad.addColorStop(0, "#FFFFFF");
+      flareGrad.addColorStop(0.5, "rgba(125, 211, 252, 0.9)");
+      flareGrad.addColorStop(1, "rgba(14, 165, 233, 0)");
+      ctx.fillStyle = flareGrad;
+      ctx.beginPath();
+      ctx.arc(originX, originY, flareR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Expanding energy shock rings along beam
+      for (let i = 0; i < 3; i += 1) {
+        const ringT = ((k * 2.4 + i * 0.33) % 1);
+        const rx = originX + (reachX - originX) * ringT;
+        ctx.beginPath();
+        ctx.ellipse(rx, originY, 8, beamHalfH * (1.1 + ringT * 0.5), 0, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.85)";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    return;
+  }
+
+  if (exercise.exerciseId === "ultraman-beam") {
+    const ocUltra = getOverlayCopy();
+    const isCompact = height < 380 || width < 460;
+    const leftShoulder = landmarks[POSE_INDEX.LEFT_SHOULDER];
+    const rightShoulder = landmarks[POSE_INDEX.RIGHT_SHOULDER];
+    const blastElapsed =
+      exerciseVisual && exerciseVisual.blastFiredAtMs > 0
+        ? Math.max(0, nowMs - exerciseVisual.blastFiredAtMs)
+        : -1;
+    const isBlasting = blastElapsed >= 0 && blastElapsed < 720;
+
+    // 1. Chest Color Timer jewel + spread / cross guidance reticle.
+    if (leftShoulder && rightShoulder) {
+      const shoulderMid = midpoint(leftShoulder, rightShoulder);
+      const scale = Math.max(
+        0.05,
+        exercise.metrics.shoulderScale ??
+          aspectDistance(leftShoulder, rightShoulder, aspectRatio),
+      );
+      const chestPt = projectPoint({
+        x: shoulderMid.x,
+        y: shoulderMid.y + scale * 0.42,
+        z: 0,
+        visibility: 1,
+      });
+
+      const isCharged =
+        exercise.phase === "charged" ||
+        exercise.phase === "crossing" ||
+        exercise.phase === "firing" ||
+        isBlasting;
+      const isCharging = exercise.phase === "charging";
+      const timerR = isCompact ? 11 : 14;
+      const timerColor = isCharged
+        ? "#38BDF8"
+        : isCharging
+          ? "#2EE6A6"
+          : "#FF5A36";
+
+      ctx.save();
+      // Metallic silver housing ring
+      ctx.beginPath();
+      ctx.arc(chestPt.x, chestPt.y, timerR + 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = "#E2E8F0";
+      ctx.stroke();
+
+      // Glowing Color Timer core
+      ctx.shadowColor = timerColor;
+      ctx.shadowBlur = isCharged ? 16 : 8 + pulse * 8;
+      ctx.beginPath();
+      ctx.arc(chestPt.x, chestPt.y, timerR * 0.78, 0, Math.PI * 2);
+      ctx.fillStyle = timerColor;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(chestPt.x - timerR * 0.22, chestPt.y - timerR * 0.22, timerR * 0.26, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.fill();
+      ctx.restore();
+
+      // Phase cues: spread arms wide OR form "+" cross in front of chest.
+      if (exercise.phase === "ready" || exercise.phase === "charging") {
+        const offset = (isCompact ? 42 : 56) + pulse * 10;
+        drawHorizontalMiniArrow(ctx, chestPt.x - offset, chestPt.y, "left", "#FFB84D");
+        drawHorizontalMiniArrow(ctx, chestPt.x + offset, chestPt.y, "right", "#FFB84D");
+        drawGuideLineTag(
+          ctx,
+          chestPt.x - 48,
+          clamp(chestPt.y - timerR - 22, 56, height - 72),
+          ocUltra.ultramanSpreadCue,
+          isCharging ? "#2EE6A6" : "#FFB84D",
+          width,
+          "left",
+        );
+      } else if (exercise.phase === "charged" || exercise.phase === "crossing") {
+        const crossPt =
+          typeof exercise.metrics.beamOriginX === "number" &&
+          typeof exercise.metrics.beamOriginY === "number" &&
+          exercise.phase === "crossing"
+            ? projectPoint({
+                x: exercise.metrics.beamOriginX,
+                y: exercise.metrics.beamOriginY,
+                z: 0,
+                visibility: 1,
+              })
+            : chestPt;
+        const armLen = isCompact ? 26 : 34;
+        const holdP = clamp(exercise.metrics.holdProgress ?? 0, 0, 1);
+        const crossColor = exercise.phase === "crossing" ? "#2EE6A6" : "#38BDF8";
+
+        ctx.save();
+        ctx.strokeStyle = crossColor;
+        ctx.lineWidth = exercise.phase === "crossing" ? 4.5 : 3;
+        ctx.lineCap = "round";
+        ctx.setLineDash(exercise.phase === "crossing" ? [] : [5, 5]);
+        if (exercise.phase === "crossing") {
+          ctx.shadowColor = "rgba(56, 189, 248, 0.9)";
+          ctx.shadowBlur = 14 + holdP * 10;
+        }
+        ctx.beginPath();
+        ctx.moveTo(crossPt.x, crossPt.y - armLen);
+        ctx.lineTo(crossPt.x, crossPt.y + armLen * 0.55);
+        ctx.moveTo(crossPt.x - armLen * 0.9, crossPt.y);
+        ctx.lineTo(crossPt.x + armLen * 0.45, crossPt.y);
+        ctx.stroke();
+        ctx.restore();
+
+        drawGuideLineTag(
+          ctx,
+          crossPt.x - 46,
+          clamp(crossPt.y - armLen - 16, 56, height - 72),
+          ocUltra.ultramanCrossCue,
+          crossColor,
+          width,
+          "left",
+        );
+      }
+    }
+
+    // 2. Dazzling Spacium Beam burst from crossed wrists!
+    if (isBlasting && exerciseVisual) {
+      const k = blastElapsed / 720;
+      const env = k < 0.16 ? k / 0.16 : Math.max(0, 1 - (k - 0.16) / 0.84);
+      const originX =
+        exerciseVisual.blastOriginX > 0
+          ? exerciseVisual.blastOriginX
+          : width * 0.5;
+      const originY =
+        exerciseVisual.blastOriginY > 0
+          ? exerciseVisual.blastOriginY
+          : height * 0.46;
+      const dir = exerciseVisual.blastDir;
+      const endX = dir > 0 ? width + 40 : -40;
+      const reachX = originX + (endX - originX) * clamp(k * 5, 0.25, 1);
+      const beamH = (isCompact ? 22 : 30) * (0.55 + env * 0.65);
+
+      ctx.save();
+      ctx.globalAlpha = clamp(env * 1.25, 0, 1);
+      ctx.lineCap = "round";
+
+      // Electric cyan-violet outer aura
+      ctx.beginPath();
+      ctx.moveTo(originX, originY);
+      ctx.lineTo(reachX, originY);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.62)";
+      ctx.lineWidth = beamH * 2.4;
+      ctx.stroke();
+
+      // Golden-white shimmer stripes
+      ctx.strokeStyle = "rgba(254, 240, 138, 0.85)";
+      ctx.lineWidth = beamH * 1.25;
+      ctx.stroke();
+
+      // Brilliant pure-white core
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = beamH * 0.6;
+      ctx.stroke();
+
+      // Iconic "+" cross star-flare at the wrists
+      const starR = beamH * 1.65;
+      ctx.strokeStyle = "#FFFFFF";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(originX, originY - starR);
+      ctx.lineTo(originX, originY + starR);
+      ctx.moveTo(originX - starR, originY);
+      ctx.lineTo(originX + starR, originY);
+      ctx.stroke();
+
+      // Sparkle diamonds traveling down the beam
+      for (let i = 0; i < 6; i += 1) {
+        const sT = ((k * 3 + i * 0.17) % 1);
+        const sx = originX + (reachX - originX) * sT;
+        const sy = originY + Math.sin(i * 2.7 + k * 14) * beamH * 0.9;
+        ctx.fillStyle = i % 2 === 0 ? "#FFFFFF" : "#FDE047";
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    return;
+  }
+}
+
+function drawCartoonBasketball(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rotRad: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotRad);
+
+  const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.15, 0, 0, r);
+  grad.addColorStop(0, "#FDBA74");
+  grad.addColorStop(0.55, "#F97316");
+  grad.addColorStop(1, "#C2410C");
+
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.5, r * 0.14);
+  ctx.strokeStyle = "#1A1D2E";
+  ctx.stroke();
+
+  // Clip basketball seam ribs inside circle
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 0.5, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.strokeStyle = "#1A1D2E";
+  ctx.lineWidth = Math.max(1, r * 0.09);
+  ctx.beginPath();
+  ctx.moveTo(-r, 0);
+  ctx.lineTo(r, 0);
+  ctx.moveTo(0, -r);
+  ctx.lineTo(0, r);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(-r * 0.85, 0, r * 0.85, -Math.PI * 0.45, Math.PI * 0.45);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(r * 0.85, 0, r * 0.85, Math.PI * 0.55, Math.PI * 1.45);
+  ctx.stroke();
+  ctx.restore();
+
+  // Cartoon specular dot
+  ctx.beginPath();
+  ctx.arc(-r * 0.34, -r * 0.36, Math.max(1.8, r * 0.18), 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+  ctx.fill();
+
+  ctx.restore();
 }
 
 function drawGuideLineTag(
@@ -2534,6 +3462,82 @@ function getExerciseStepSpec(exercise: ExerciseOverlayContext): ExerciseStepSpec
     };
   }
 
+  if (exercise.exerciseId === "air-shot") {
+    const labels = oc.stepLabels.airShot;
+    if (exercise.phase === "framing") {
+      return { labels, activeIndex: -1, badgeText: b.adjustFrame };
+    }
+    if (exercise.phase === "awaiting-load") {
+      return { labels, activeIndex: 0, badgeText: b.airShotLoad };
+    }
+    if (exercise.phase === "reloading") {
+      return { labels, activeIndex: 2, badgeText: b.airShotReload };
+    }
+    if (
+      exercise.phase === "shooting" &&
+      (exercise.metrics.shotProgress ?? 0) >= 0.85
+    ) {
+      return { labels, activeIndex: 1, badgeText: b.airShotFollow };
+    }
+    return { labels, activeIndex: 1, badgeText: b.airShotShoot };
+  }
+
+  if (exercise.exerciseId === "iron-shoulder") {
+    const labels = oc.stepLabels.ironShoulder;
+    if (exercise.phase === "framing") {
+      return { labels, activeIndex: -1, badgeText: b.showHeadShoulders };
+    }
+    if (exercise.phase === "calibrating") {
+      return { labels, activeIndex: 0, badgeText: b.sitCalibrate };
+    }
+    if (
+      exercise.phase === "returning" &&
+      exercise.guidance === "iron-shoulder-switch"
+    ) {
+      return { labels, activeIndex: 2, badgeText: b.ironShoulderSwitch };
+    }
+    const targetLeft = (exercise.metrics.targetSide ?? -1) < 0;
+    return {
+      labels,
+      activeIndex: exercise.phase === "returning" ? 2 : 1,
+      badgeText: targetLeft ? b.ironShoulderLeft : b.ironShoulderRight,
+    };
+  }
+
+  if (exercise.exerciseId === "kamehameha") {
+    const labels = oc.stepLabels.kamehameha;
+    if (exercise.phase === "framing") {
+      return { labels, activeIndex: -1, badgeText: b.adjustFrame };
+    }
+    if (exercise.phase === "charging") {
+      return { labels, activeIndex: 1, badgeText: b.kamehamehaCharging };
+    }
+    if (exercise.phase === "charged") {
+      return { labels, activeIndex: 2, badgeText: b.kamehamehaBlast };
+    }
+    if (exercise.phase === "firing" || exercise.phase === "cooldown") {
+      return { labels, activeIndex: 2, badgeText: b.kamehamehaFired };
+    }
+    return { labels, activeIndex: 0, badgeText: b.kamehamehaCharge };
+  }
+
+  if (exercise.exerciseId === "ultraman-beam") {
+    const labels = oc.stepLabels.ultraman;
+    if (exercise.phase === "framing") {
+      return { labels, activeIndex: -1, badgeText: b.adjustFrame };
+    }
+    if (exercise.phase === "charging") {
+      return { labels, activeIndex: 0, badgeText: b.ultramanCharging };
+    }
+    if (exercise.phase === "charged" || exercise.phase === "crossing") {
+      return { labels, activeIndex: 1, badgeText: b.ultramanCross };
+    }
+    if (exercise.phase === "firing" || exercise.phase === "cooldown") {
+      return { labels, activeIndex: 2, badgeText: b.ultramanFired };
+    }
+    return { labels, activeIndex: 0, badgeText: b.ultramanSpread };
+  }
+
   const labels = oc.stepLabels.squat;
   if (exercise.phase === "framing") {
     const missingHips = (exercise.metrics.missingHips ?? 0) >= 1;
@@ -2755,6 +3759,58 @@ function drawVirtualPoseGuideCard(
       pulse,
       nowMs,
     );
+  } else if (exercise.exerciseId === "air-shot") {
+    drawVirtualAirShotFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  } else if (exercise.exerciseId === "iron-shoulder") {
+    drawVirtualIronShoulderFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  } else if (exercise.exerciseId === "kamehameha") {
+    drawVirtualKamehamehaFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
+  } else if (exercise.exerciseId === "ultraman-beam") {
+    drawVirtualUltramanFigure(
+      ctx,
+      figCx,
+      stageY,
+      stageW,
+      stageH,
+      exercise,
+      tone,
+      palette,
+      pulse,
+      nowMs,
+    );
   } else {
     drawVirtualSquatFigure(
       ctx,
@@ -2783,7 +3839,8 @@ function drawVirtualPoseGuideCard(
   const meterValue =
     exercise.phase === "calibrating" ||
     exercise.phase === "awaiting-close" ||
-    exercise.phase === "awaiting-guard"
+    exercise.phase === "awaiting-guard" ||
+    exercise.phase === "awaiting-load"
       ? clamp(exercise.metrics.calibrationProgress ?? 0, 0, 1)
       : isHoldActive
         ? clamp(exercise.metrics.holdProgress ?? 0.3, 0, 1)
@@ -2800,7 +3857,21 @@ function drawVirtualPoseGuideCard(
                       Math.max(1, exercise.metrics.targetRollDeg ?? 15)
                     : exercise.exerciseId === "punch-bag"
                       ? (exercise.metrics.punchProgress ?? exercise.progress)
-                      : exercise.progress,
+                      : exercise.exerciseId === "air-shot"
+                        ? (exercise.metrics.shotProgress ?? exercise.progress)
+                        : exercise.exerciseId === "iron-shoulder"
+                          ? (exercise.metrics.bumpProgress ?? exercise.progress)
+                          : exercise.exerciseId === "kamehameha"
+                            ? exercise.phase === "charged"
+                              ? (exercise.metrics.blastProgress ?? 1)
+                              : (exercise.metrics.chargeProgress ?? exercise.progress)
+                            : exercise.exerciseId === "ultraman-beam"
+                              ? exercise.phase === "charged"
+                                ? (exercise.metrics.crossProgress ?? 0.5)
+                                : exercise.phase === "crossing"
+                                  ? (exercise.metrics.holdProgress ?? 0.7)
+                                  : (exercise.metrics.chargeProgress ?? exercise.progress)
+                              : exercise.progress,
             0,
             1,
           );
@@ -2817,6 +3888,7 @@ function drawVirtualPoseGuideCard(
   const ocMeter = getOverlayCopy();
   const m = ocMeter.meter;
   const punchCombo = Math.round(exercise.metrics.combo ?? 0);
+  const shotStreak = Math.round(exercise.metrics.streak ?? 0);
   const pct = Math.round(meterValue * 100);
   const caption =
     exercise.phase === "calibrating"
@@ -2825,40 +3897,58 @@ function drawVirtualPoseGuideCard(
         ? m.chestClose(pct)
         : exercise.phase === "awaiting-guard"
           ? m.activateBag(pct)
-          : exercise.phase === "framing"
-            ? m.alignBox
-            : exercise.exerciseId === "punch-bag"
-              ? exercise.phase === "retracting"
-                ? ocMeter.punchRetract
-                : punchCombo >= 2
-                  ? m.punchComboReps(punchCombo, exercise.reps, exercise.targetReps)
-                  : m.punchEitherReps(exercise.reps, exercise.targetReps)
-              : tone === "return"
-                ? exercise.exerciseId === "squat"
-                  ? m.standReturn
-                  : exercise.exerciseId === "chest-open"
-                    ? m.chestReturn
-                    : exercise.exerciseId === "side-bend" ||
-                        exercise.exerciseId === "neck-tilt"
-                      ? m.returnSwitch
-                      : m.baselineReturn
-                : tone === "success"
-                  ? isHoldActive
-                    ? m.holdPct(pct)
-                    : m.poseReached
-                  : exercise.exerciseId === "chest-open"
-                    ? m.chestOpenPct(pct)
-                    : exercise.exerciseId === "side-bend"
-                      ? m.sideBendDeg(
-                          Math.round(Math.max(0, exercise.metrics.towardTargetBend ?? 0)),
-                          Math.round(exercise.metrics.targetBendDeg ?? 12),
-                        )
-                      : exercise.exerciseId === "neck-tilt"
-                        ? m.neckTiltDeg(
-                            Math.round(Math.max(0, exercise.metrics.towardTargetRoll ?? 0)),
-                            Math.round(exercise.metrics.targetRollDeg ?? 15),
-                          )
-                        : m.progressPct(pct);
+          : exercise.phase === "awaiting-load"
+            ? m.airShotLoadPct(pct)
+            : exercise.phase === "framing"
+              ? m.alignBox
+              : exercise.exerciseId === "punch-bag"
+                ? exercise.phase === "retracting"
+                  ? ocMeter.punchRetract
+                  : punchCombo >= 2
+                    ? m.punchComboReps(punchCombo, exercise.reps, exercise.targetReps)
+                    : m.punchEitherReps(exercise.reps, exercise.targetReps)
+                : exercise.exerciseId === "air-shot"
+                  ? shotStreak >= 2
+                    ? m.airShotStreakReps(shotStreak, exercise.reps, exercise.targetReps)
+                    : m.airShotReps(exercise.reps, exercise.targetReps)
+                  : exercise.exerciseId === "iron-shoulder"
+                    ? punchCombo >= 2
+                      ? m.ironShoulderComboReps(punchCombo, exercise.reps, exercise.targetReps)
+                      : m.ironShoulderReps(exercise.reps, exercise.targetReps)
+                    : exercise.exerciseId === "kamehameha"
+                      ? exercise.phase === "charged"
+                        ? m.fireReady
+                        : m.chargePct(pct)
+                      : exercise.exerciseId === "ultraman-beam"
+                        ? exercise.phase === "charged" || exercise.phase === "crossing"
+                          ? m.crossPct(pct)
+                          : m.chargePct(pct)
+                        : tone === "return"
+                          ? exercise.exerciseId === "squat"
+                            ? m.standReturn
+                            : exercise.exerciseId === "chest-open"
+                              ? m.chestReturn
+                              : exercise.exerciseId === "side-bend" ||
+                                  exercise.exerciseId === "neck-tilt"
+                                ? m.returnSwitch
+                                : m.baselineReturn
+                          : tone === "success"
+                            ? isHoldActive
+                              ? m.holdPct(pct)
+                              : m.poseReached
+                            : exercise.exerciseId === "chest-open"
+                              ? m.chestOpenPct(pct)
+                              : exercise.exerciseId === "side-bend"
+                                ? m.sideBendDeg(
+                                    Math.round(Math.max(0, exercise.metrics.towardTargetBend ?? 0)),
+                                    Math.round(exercise.metrics.targetBendDeg ?? 12),
+                                  )
+                                : exercise.exerciseId === "neck-tilt"
+                                  ? m.neckTiltDeg(
+                                      Math.round(Math.max(0, exercise.metrics.towardTargetRoll ?? 0)),
+                                      Math.round(exercise.metrics.targetRollDeg ?? 15),
+                                    )
+                                  : m.progressPct(pct);
 
   ctx.fillStyle = "rgba(226, 232, 240, 0.82)";
   ctx.font = `600 ${w < 115 ? 9.5 : 10}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
@@ -3543,6 +4633,353 @@ function drawVirtualPunchBagFigure(
   ctx.strokeStyle = "#0D1018";
   ctx.stroke();
 
+  ctx.restore();
+}
+
+function drawVirtualAirShotFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const shooterX = cx + stageW * 0.12;
+  const hoopX = cx - stageW * 0.28;
+  const hoopY = stageY + stageH * 0.24;
+  const headR = Math.min(stageW, stageH) * 0.1;
+  const headY = stageY + stageH * 0.42;
+  const shoulderY = headY + headR + 5;
+  const hipY = stageY + stageH * 0.88;
+
+  const cycle = ((nowMs % 1500) / 1500);
+  const shootFrac =
+    exercise.phase === "awaiting-load" || exercise.phase === "reloading"
+      ? 0.15
+      : Math.max(
+          clamp(exercise.metrics.shotProgress ?? 0, 0, 1),
+          cycle < 0.5 ? cycle * 2 : Math.max(0, 1 - (cycle - 0.5) * 2),
+        );
+
+  // 1. Mini backboard & orange rim on left side of card.
+  ctx.save();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+  ctx.fillRect(hoopX - 9, hoopY - 12, 18, 12);
+  ctx.strokeStyle = "#FF5A36";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(hoopX - 7, hoopY + 2);
+  ctx.lineTo(hoopX + 7, hoopY + 2);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(248, 250, 252, 0.7)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(hoopX - 6, hoopY + 2);
+  ctx.lineTo(hoopX - 4, hoopY + 11);
+  ctx.moveTo(hoopX + 6, hoopY + 2);
+  ctx.lineTo(hoopX + 4, hoopY + 11);
+  ctx.stroke();
+
+  // Dashed arc line
+  ctx.setLineDash([2.5, 3]);
+  ctx.strokeStyle = "rgba(255, 184, 77, 0.65)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(shooterX - 6, headY - 10);
+  ctx.quadraticCurveTo(cx - 4, stageY + 4, hoopX, hoopY + 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 2. Mini shooter silhouette
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.1;
+
+  ctx.beginPath();
+  ctx.arc(shooterX, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(shooterX, headY + headR);
+  ctx.lineTo(shooterX, hipY);
+  ctx.stroke();
+
+  // Shooting arm rising from chest pocket to overhead gooseneck follow-through
+  const handX = shooterX - 6 - shootFrac * 4;
+  const handY = shoulderY + 6 - shootFrac * (stageH * 0.36);
+  const elbowX = shooterX - 8;
+  const elbowY = shoulderY + 4 - shootFrac * (stageH * 0.16);
+  ctx.beginPath();
+  ctx.moveTo(shooterX, shoulderY);
+  ctx.lineTo(elbowX, elbowY);
+  ctx.lineTo(handX, handY);
+  ctx.strokeStyle = tone === "success" ? "#2EE6A6" : "#FFB84D";
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Mini basketball riding hand or arcing toward hoop
+  const ballT = cycle > 0.45 && cycle < 0.9 ? (cycle - 0.45) / 0.45 : 0;
+  const bx =
+    ballT > 0
+      ? (1 - ballT) * (1 - ballT) * handX +
+        2 * (1 - ballT) * ballT * (cx - 4) +
+        ballT * ballT * hoopX
+      : handX - 2;
+  const by =
+    ballT > 0
+      ? (1 - ballT) * (1 - ballT) * (handY - 4) +
+        2 * (1 - ballT) * ballT * (stageY + 5) +
+        ballT * ballT * (hoopY + 2)
+      : handY - 5;
+  drawCartoonBasketball(ctx, bx, by, 5.2 + pulse * 0.4, nowMs / 350);
+  ctx.restore();
+}
+
+function drawVirtualIronShoulderFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.11;
+  const headY = stageY + stageH * 0.25;
+  const shoulderY = headY + headR + 7;
+  const hipY = stageY + stageH * 0.86;
+  const shoulderHalfW = stageW * 0.22;
+  const padOffsetX = stageW * 0.38;
+
+  const targetSide = (exercise.metrics.targetSide ?? -1) < 0 ? -1 : 1;
+  const liveShift = clamp(exercise.metrics.lateralShift ?? 0, -0.5, 0.5);
+  const demoShift =
+    exercise.phase === "calibrating" || exercise.phase === "framing"
+      ? 0
+      : Math.abs(liveShift) > 0.05
+        ? liveShift * stageW * 0.36
+        : targetSide * (0.5 + 0.5 * Math.sin(nowMs / 240)) * stageW * 0.14;
+
+  // 1. Mini left and right bumper pads.
+  ctx.save();
+  for (const dir of [-1, 1] as const) {
+    const px = cx + dir * padOffsetX;
+    const isTarget = dir === targetSide && exercise.phase !== "calibrating";
+    drawRoundedRectPath(ctx, px - 4, shoulderY - 14, 8, 28, 4);
+    ctx.fillStyle = isTarget
+      ? "rgba(255, 184, 77, 0.35)"
+      : "rgba(148, 163, 184, 0.2)";
+    ctx.fill();
+    ctx.lineWidth = isTarget ? 1.8 : 1.2;
+    ctx.strokeStyle = isTarget ? "#FFB84D" : "rgba(148, 163, 184, 0.5)";
+    ctx.stroke();
+  }
+
+  // 2. Shifting upper body with highlighted shoulder bar.
+  const bodyX = cx + demoShift;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.1;
+
+  ctx.beginPath();
+  ctx.arc(bodyX, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Torso leaning slightly from fixed hips into shoulder thrust
+  ctx.beginPath();
+  ctx.moveTo(bodyX, headY + headR);
+  ctx.lineTo(cx, hipY);
+  ctx.stroke();
+
+  // Bold shoulder bar
+  ctx.beginPath();
+  ctx.moveTo(bodyX - shoulderHalfW, shoulderY);
+  ctx.lineTo(bodyX + shoulderHalfW, shoulderY);
+  ctx.lineWidth = 3.6;
+  ctx.strokeStyle = tone === "success" ? "#2EE6A6" : "#FFB84D";
+  ctx.stroke();
+
+  // Directional bump arrow
+  if (exercise.phase !== "calibrating") {
+    drawHorizontalMiniArrow(
+      ctx,
+      bodyX + targetSide * (shoulderHalfW + 8 + pulse * 3),
+      shoulderY - 12,
+      targetSide < 0 ? "left" : "right",
+      "#FFB84D",
+    );
+  }
+  ctx.restore();
+}
+
+function drawVirtualKamehamehaFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.1;
+  const headY = stageY + stageH * 0.24;
+  const shoulderY = headY + headR + 6;
+  const hipY = stageY + stageH * 0.86;
+  const bodyX = cx - stageW * 0.08;
+
+  const isBlasting =
+    exercise.phase === "charged" ||
+    exercise.phase === "firing" ||
+    exercise.phase === "cooldown";
+  const animT = (nowMs % 1800) / 1800;
+  const thrust = isBlasting ? 1 : animT > 0.62 ? (animT - 0.62) / 0.38 : 0;
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.1;
+
+  // Head & torso
+  ctx.beginPath();
+  ctx.arc(bodyX, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(bodyX, headY + headR);
+  ctx.lineTo(bodyX, hipY);
+  ctx.stroke();
+
+  // Both arms cupped at left side -> thrusting to right!
+  const handX = bodyX - stageW * 0.22 + thrust * stageW * 0.44;
+  const handY = shoulderY + 12 - thrust * 5;
+  ctx.beginPath();
+  ctx.moveTo(bodyX - 5, shoulderY + 2);
+  ctx.lineTo(handX, handY - 2);
+  ctx.moveTo(bodyX + 5, shoulderY + 2);
+  ctx.lineTo(handX, handY + 2);
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // Glowing cyan energy sphere or beam
+  if (thrust >= 0.7) {
+    ctx.beginPath();
+    ctx.moveTo(handX + 4, handY);
+    ctx.lineTo(cx + stageW * 0.46, handY);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+  }
+
+  const orbR = 5 + pulse * 2.5 + (isBlasting ? 2 : 0);
+  ctx.beginPath();
+  ctx.arc(handX, handY, orbR, 0, Math.PI * 2);
+  ctx.fillStyle = "#38BDF8";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(handX, handY, orbR * 0.5, 0, Math.PI * 2);
+  ctx.fillStyle = tone === "success" ? "#FFFFFF" : "#E0F2FE";
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawVirtualUltramanFigure(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stageY: number,
+  stageW: number,
+  stageH: number,
+  exercise: ExerciseOverlayContext,
+  tone: VisualTone,
+  palette: TonePalette,
+  pulse: number,
+  nowMs: number,
+): void {
+  const headR = Math.min(stageW, stageH) * 0.1;
+  const headY = stageY + stageH * 0.22;
+  const shoulderY = headY + headR + 6;
+  const chestY = shoulderY + 11;
+  const hipY = stageY + stageH * 0.88;
+
+  const isCrossStep =
+    exercise.phase === "charged" ||
+    exercise.phase === "crossing" ||
+    exercise.phase === "firing" ||
+    (exercise.phase === "ready" && (nowMs % 2000) > 1050);
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = palette.stroke;
+  ctx.fillStyle = palette.softFill;
+  ctx.lineWidth = 2.1;
+
+  // Head & torso
+  ctx.beginPath();
+  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx, headY + headR);
+  ctx.lineTo(cx, hipY);
+  ctx.stroke();
+
+  // Chest Color Timer dot
+  ctx.beginPath();
+  ctx.arc(cx, chestY, 3.4, 0, Math.PI * 2);
+  ctx.fillStyle = isCrossStep ? "#38BDF8" : "#FF5A36";
+  ctx.fill();
+
+  if (isCrossStep) {
+    // Classic "+" Spacium cross pose!
+    ctx.strokeStyle = tone === "success" ? "#2EE6A6" : "#38BDF8";
+    ctx.lineWidth = 2.6;
+    // Vertical right forearm
+    ctx.beginPath();
+    ctx.moveTo(cx + 6, shoulderY + 14);
+    ctx.lineTo(cx + 6, shoulderY - 12);
+    // Horizontal left forearm crossing vertical wrist
+    ctx.moveTo(cx - 16, shoulderY + 5);
+    ctx.lineTo(cx + 12, shoulderY + 5);
+    ctx.stroke();
+
+    // Mini beam sparkle from cross center
+    ctx.beginPath();
+    ctx.arc(cx + 6, shoulderY + 5, 3 + pulse * 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fill();
+  } else {
+    // Wide arm-spread charging pose!
+    const spreadX = stageW * 0.34 + pulse * 4;
+    ctx.strokeStyle = "#FFB84D";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - spreadX, shoulderY + 2);
+    ctx.lineTo(cx + spreadX, shoulderY + 2);
+    ctx.stroke();
+    drawHorizontalMiniArrow(ctx, cx - spreadX - 5, shoulderY - 8, "left", "#FFB84D");
+    drawHorizontalMiniArrow(ctx, cx + spreadX + 5, shoulderY - 8, "right", "#FFB84D");
+  }
   ctx.restore();
 }
 

@@ -212,6 +212,8 @@ test("all 4 locales cover every exercise, HUD state, overlay label, and voice sc
 
     assert.ok(getExerciseGroupCopy("desk", 6, locale).title.length > 0);
     assert.ok(getExerciseGroupCopy("active", 2, locale).countLabel.includes("2"));
+    assert.ok(getExerciseGroupCopy("fun", 4, locale).title.length > 0);
+    assert.ok(getExerciseGroupCopy("fun", 4, locale).countLabel.includes("4"));
 
     assert.deepEqual(Object.keys(HUD_GUIDANCE_TEXT[locale]).sort(), guidanceKeys.slice().sort());
     assert.deepEqual(Object.keys(HUD_PHASE_TEXT[locale]).sort(), phaseKeys.slice().sort());

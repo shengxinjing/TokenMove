@@ -12,6 +12,10 @@ export type VoiceClipId =
   | "start-side-bend"
   | "start-neck-tilt"
   | "start-punch-bag"
+  | "start-air-shot"
+  | "start-iron-shoulder"
+  | "start-kamehameha"
+  | "start-ultraman-beam"
   | "rep-first"
   | "rep-neck-first"
   | "rep-halfway"
@@ -85,6 +89,30 @@ export const VOICE_CLIP_DEFINITIONS: readonly VoiceClipDefinition[] = [
     id: "start-punch-bag",
     filename: "start-punch-bag.mp3",
     text: "开始虚拟沙袋打拳。抬起拳头面向屏幕，左右自由击打虚拟沙袋，共二十拳，出拳解压！",
+    context: START_CONTEXT,
+  },
+  {
+    id: "start-air-shot",
+    filename: "start-air-shot.mp3",
+    text: "开始空气投篮！双手胸前抱球，举过头顶丝滑压腕出手，连投十五球，球球空心！",
+    context: START_CONTEXT,
+  },
+  {
+    id: "start-iron-shoulder",
+    filename: "start-iron-shoulder.mp3",
+    text: "开始铁山靠热身！先坐正校准，跟着节奏左右发力顶肩靠击，共二十次，展示两年半功底！",
+    context: START_CONTEXT,
+  },
+  {
+    id: "start-kamehameha",
+    filename: "start-kamehameha.mp3",
+    text: "开始龟派气功！双手合拢在身侧蓄满能量球，再猛力推出发射，共十发，释放中二之魂！",
+    context: START_CONTEXT,
+  },
+  {
+    id: "start-ultraman-beam",
+    filename: "start-ultraman-beam.mp3",
+    text: "开始奥特曼光线！先张开双臂扩胸充能，再在胸前比出十字手势发射光线，共十二发，你相信光吗！",
     context: START_CONTEXT,
   },
   {
@@ -222,6 +250,14 @@ export const LOCALIZED_VOICE_SCRIPTS: Readonly<
       "Starting neck side tilts. Keep shoulders level and gently tilt side to side. Twenty reps to relax your neck!",
     "start-punch-bag":
       "Starting virtual punch bag. Raise your fists and punch freely at the bag on screen. Twenty hits, let it out!",
+    "start-air-shot":
+      "Starting air jump shot! Load the ball at your chest, flick overhead to shoot, fifteen swishes let's go!",
+    "start-iron-shoulder":
+      "Starting iron shoulder bump! Center yourself, then bump your shoulders left and right to the rhythm. Twenty reps!",
+    "start-kamehameha":
+      "Starting Kamehameha blast! Cup both hands at your side to charge the orb, then thrust forward to fire. Ten blasts!",
+    "start-ultraman-beam":
+      "Starting Spacium beam! Spread both arms wide to charge, then cross your forearms into a plus sign to fire. Twelve beams!",
     "rep-first": "First one done, great rhythm!",
     "rep-neck-first": "First Mi complete, nice and steady!",
     "rep-halfway": "Halfway there, keep it up!",
@@ -253,6 +289,14 @@ export const LOCALIZED_VOICE_SCRIPTS: Readonly<
       "左右首傾げストレッチを始めます。肩を水平に保ち、左右へやさしく傾けましょう。二十回でリフレッシュ！",
     "start-punch-bag":
       "バーチャルサンドバッグを始めます。拳を上げて画面のバッグを自由にパンチ！二十発、ストレス発散！",
+    "start-air-shot":
+      "エアシュートを始めます！胸の前で構えて頭上へきれいにシュート、十五本決めましょう！",
+    "start-iron-shoulder":
+      "鉄山靠を始めます！まず正面で校正し、リズムよく左右へ肩を突き出しましょう。二十発です！",
+    "start-kamehameha":
+      "かめはめ波を始めます！両手を横で構えて気を溜め、前へ一気に放出！十発いきましょう！",
+    "start-ultraman-beam":
+      "スペシウム光線を始めます！両腕を大きく広げてチャージし、胸前で十字に組んで発射！十二発です！",
     "rep-first": "いいリズムです！",
     "rep-neck-first": "一回目完了、とても安定しています！",
     "rep-halfway": "もう半分です、その調子！",
@@ -284,6 +328,14 @@ export const LOCALIZED_VOICE_SCRIPTS: Readonly<
       "좌우 목 기울이기를 시작합니다. 양어깨를 수평으로 두고 부드럽게 좌우로 기울이세요. 총 스무 번!",
     "start-punch-bag":
       "가상 샌드백 펀치를 시작합니다. 주먹을 들고 화면의 샌드백을 자유롭게 치세요. 스무 타, 스트레스 해소!",
+    "start-air-shot":
+      "에어 점프슛을 시작합니다! 가슴 앞에서 공을 잡고 머리 위로 부드럽게 슛하세요. 총 열다섯 골!",
+    "start-iron-shoulder":
+      "철산고를 시작합니다! 정면 보정 후 리듬에 맞춰 좌우로 어깨를 힘차게 밀어 보세요. 총 스무 번!",
+    "start-kamehameha":
+      "에네르기파를 시작합니다! 양손을 옆구리에 모아 기를 충전하고 앞으로 힘껏 발사하세요. 총 열 발!",
+    "start-ultraman-beam":
+      "울트라맨 광선을 시작합니다! 양팔을 크게 펼쳐 충전한 뒤 가슴 앞에서 십자 포즈로 발사하세요. 총 열두 발!",
     "rep-first": "첫 회 완료, 리듬이 아주 좋아요!",
     "rep-neck-first": "첫 미 자 완료, 아주 안정적이에요!",
     "rep-halfway": "벌써 절반 넘었어요, 계속 가요!",
@@ -328,6 +380,14 @@ export function getStartClipId(exerciseId: ExerciseId): VoiceClipId {
       return "start-neck-tilt";
     case "punch-bag":
       return "start-punch-bag";
+    case "air-shot":
+      return "start-air-shot";
+    case "iron-shoulder":
+      return "start-iron-shoulder";
+    case "kamehameha":
+      return "start-kamehameha";
+    case "ultraman-beam":
+      return "start-ultraman-beam";
   }
 }
 

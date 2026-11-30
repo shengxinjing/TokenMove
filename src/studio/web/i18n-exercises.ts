@@ -112,6 +112,58 @@ export const EXERCISE_COPY: Readonly<
         "起身完全站直完成 1 次，共 20 次",
       ],
     },
+    "air-shot": {
+      name: "空气投篮",
+      badge: "丝滑压腕",
+      featuredTag: "热门",
+      unitLabel: "球",
+      estimatedDurationLabel: "约 45 秒",
+      framingHint: "坐正面向镜头，头顶上方留一点空间，双肩与投篮手入镜即可",
+      steps: [
+        "坐正面向屏幕，手放在胸前/下巴前做出虚拟抱球准备",
+        "单手或双手标准跳投举过头顶压腕出手，触发空心入网特效",
+        "收回投篮手回到胸前重新接球，连投 15 球完成热身",
+      ],
+    },
+    "iron-shoulder": {
+      name: "铁山靠",
+      badge: "两年半功底",
+      featuredTag: "玩梗",
+      unitLabel: "靠",
+      estimatedDurationLabel: "约 40 秒",
+      framingHint: "坐正面向镜头，头肩完整入镜，左右肩旁稍微留出一点活动余量",
+      steps: [
+        "正对镜头坐正静止 0.35 秒完成中线校准",
+        "随着节奏左右发力顶肩靠击画面两侧撞击垫，活动胸椎与肩背",
+        "左右交替连靠或回正再靠均可计数，连靠 20 次激活状态",
+      ],
+    },
+    kamehameha: {
+      name: "龟派气功",
+      badge: "中二蓄力",
+      featuredTag: "玩梗",
+      unitLabel: "发",
+      estimatedDurationLabel: "约 50 秒",
+      framingHint: "坐正面向镜头，双肩与双手完整入镜，向一侧收手蓄力",
+      steps: [
+        "双手合拢收在身体左侧或右侧腰胸旁，保持 0.25 秒凝聚蓝色气弹",
+        "待能量球蓄满后，双手并拢向对侧或正前方猛力推出发射气功波",
+        "再次收手到身侧蓄力连发，共发射 10 发龟派气功",
+      ],
+    },
+    "ultraman-beam": {
+      name: "奥特曼光线",
+      badge: "光之巨人",
+      featuredTag: "玩梗",
+      unitLabel: "发",
+      estimatedDurationLabel: "约 45 秒",
+      framingHint: "坐正面向镜头，双肩、双肘与双手入镜即可，胸前留出比划空间",
+      steps: [
+        "双臂向两侧张开扩胸，为胸前彩色计时器充能（顺便开肩）",
+        "双手在胸前迅速比出经典「十」字交叉手势（一小臂竖直、另一小臂横抵）",
+        "保持十字姿势瞬间发射斯派修姆光线，再次张臂充能连发 12 发",
+      ],
+    },
   },
   en: {
     "neck-write": {
@@ -209,6 +261,58 @@ export const EXERCISE_COPY: Readonly<
         "Step back 1-1.5m and stand upright to calibrate (knees visible, ankles optional)",
         "Hinge hips and squat down with knees tracking over toes",
         "Stand fully upright to count 1 rep, 20 reps total",
+      ],
+    },
+    "air-shot": {
+      name: "Air Jump Shot",
+      badge: "Clean Swish",
+      featuredTag: "Hot",
+      unitLabel: "shots",
+      estimatedDurationLabel: "~45s",
+      framingHint: "Stay seated with headroom above your head so shoulders and shooting hand stay visible",
+      steps: [
+        "Hold your hands in front of your chest / chin to load the imaginary basketball",
+        "Shoot overhead with one or both hands and flick your wrist to trigger a swish",
+        "Bring your shooting hand back to chest pocket and drain 15 shots",
+      ],
+    },
+    "iron-shoulder": {
+      name: "Iron Shoulder Bump",
+      badge: "2.5-Yr Classic",
+      featuredTag: "Meme",
+      unitLabel: "bumps",
+      estimatedDurationLabel: "~40s",
+      framingHint: "Sit upright facing the camera with head, shoulders, and a little side space in view",
+      steps: [
+        "Sit upright at screen center for 0.35s to calibrate your midline",
+        "Bump your shoulders rhythmically into the left and right bumper pads",
+        "Alternate smoothly left-right or recenter between bumps for 20 reps",
+      ],
+    },
+    kamehameha: {
+      name: "Kamehameha Blast",
+      badge: "Anime Power",
+      featuredTag: "Meme",
+      unitLabel: "blasts",
+      estimatedDurationLabel: "~50s",
+      framingHint: "Sit facing the camera with both shoulders and hands visible",
+      steps: [
+        "Cup both hands close together at your left or right side for 0.25s to charge an orb",
+        "Once charged, thrust both hands across or forward to unleash the energy beam",
+        "Pull hands back to your side to recharge and fire 10 blasts",
+      ],
+    },
+    "ultraman-beam": {
+      name: "Spacium Beam",
+      badge: "Hero Cross",
+      featuredTag: "Meme",
+      unitLabel: "beams",
+      estimatedDurationLabel: "~45s",
+      framingHint: "Sit facing the camera with shoulders, elbows, and hands visible",
+      steps: [
+        "Spread both arms wide open to charge your chest Color Timer (great chest stretch!)",
+        "Cross your forearms in front of your chest into the iconic '+' Ultraman pose",
+        "Hold briefly to fire the Spacium Beam, then spread wide again for 12 beams",
       ],
     },
   },
@@ -310,6 +414,58 @@ export const EXERCISE_COPY: Readonly<
         "しっかり立ち上がって 1 回。計 20 回行います",
       ],
     },
+    "air-shot": {
+      name: "エアバスケシュート",
+      badge: "華麗スウィッシュ",
+      featuredTag: "人気",
+      unitLabel: "本",
+      estimatedDurationLabel: "約 45 秒",
+      framingHint: "正面に座り、頭上に少し余裕を残して両肩と手が映れば OK",
+      steps: [
+        "胸の前で仮想ボールを構えてシュート体勢をとります",
+        "片手または両手で頭上へリリースしてリングへ華麗にシュート",
+        "胸前へ手を戻して次の構えへ。計 15 本決めてリフレッシュ",
+      ],
+    },
+    "iron-shoulder": {
+      name: "鉄山靠",
+      badge: "二年半の技",
+      featuredTag: "ネタ",
+      unitLabel: "発",
+      estimatedDurationLabel: "約 40 秒",
+      framingHint: "正面に座り、頭と両肩がしっかり映るように左右へ少し余白を残します",
+      steps: [
+        "正面中央で 0.35 秒静止して基準ラインを校正します",
+        "リズムよく左右へ肩を突き出し、画面両サイドのパッドに体当たり",
+        "左右交互の連打でも中央戻しでもカウント。計 20 発で肩背中をほぐします",
+      ],
+    },
+    kamehameha: {
+      name: "かめはめ波",
+      badge: "気弾チャージ",
+      featuredTag: "ネタ",
+      unitLabel: "発",
+      estimatedDurationLabel: "約 50 秒",
+      framingHint: "画面正面に座り、両肩と両手がしっかり映るようにします",
+      steps: [
+        "両手を左右どちらかの腰脇に集め、0.25 秒キープして青い気弾を溜めます",
+        "満タンになったら両手を揃えて反対側または正面へ一気に突き出して発射",
+        "再び横でチャージして連発、計 10 発放って気分爽快！",
+      ],
+    },
+    "ultraman-beam": {
+      name: "スペシウム光線",
+      badge: "光の巨人",
+      featuredTag: "ネタ",
+      unitLabel: "発",
+      estimatedDurationLabel: "約 45 秒",
+      framingHint: "正面に座り、両肩・両肘・両手が胸前で映るようにします",
+      steps: [
+        "両腕を大きく左右に広げて胸開き＆カラータイマー充電",
+        "胸の前で片腕を縦・もう片腕を横にして定番の「十」字ポーズ",
+        "一瞬キープで光線発射！もう一度腕を広げて計 12 発放ちます",
+      ],
+    },
   },
   ko: {
     "neck-write": {
@@ -409,6 +565,58 @@ export const EXERCISE_COPY: Readonly<
         "완전히 일어서면 1회 완료, 총 20회 반복합니다",
       ],
     },
+    "air-shot": {
+      name: "에어 점프슛",
+      badge: "클린 스워시",
+      featuredTag: "인기",
+      unitLabel: "골",
+      estimatedDurationLabel: "약 45초",
+      framingHint: "정면에 앉아 머리 위에 여유 공간을 두고 어깨와 슛하는 손이 보이면 됩니다",
+      steps: [
+        "가슴·턱 앞에서 가상 농구공을 잡는 자세로 준비합니다",
+        "한 손 또는 양손으로 머리 위로 부드럽게 슛해 골대 이펙트를 터뜨리세요",
+        "손을 가슴 앞으로 내려 재장전하며 총 15골을 성공하세요",
+      ],
+    },
+    "iron-shoulder": {
+      name: "철산고",
+      badge: "2년 반 내공",
+      featuredTag: "밈",
+      unitLabel: "타",
+      estimatedDurationLabel: "약 40초",
+      framingHint: "정면에 바르게 앉아 머리와 양어깨, 좌우 움직임 여유가 보이면 됩니다",
+      steps: [
+        "화면 중앙에서 0.35초 멈춰 기준선을 보정합니다",
+        "리듬에 맞춰 좌우로 어깨를 밀어 양옆 범퍼 패드를 타격하세요",
+        "좌우 번갈아 연타하거나 중앙 복귀 후 타격, 총 20타를 채우세요",
+      ],
+    },
+    kamehameha: {
+      name: "에네르기파",
+      badge: "기공 충전",
+      featuredTag: "밈",
+      unitLabel: "발",
+      estimatedDurationLabel: "약 50초",
+      framingHint: "정면을 향해 앉아 양어깨와 양손이 화면 안에 잘 보이게 하세요",
+      steps: [
+        "양손을 왼쪽이나 오른쪽 옆구리에 모아 0.25초 동안 에너지볼을 충전합니다",
+        "충전이 끝나면 양손을 모은 채 반대쪽이나 앞으로 힘껏 밀어 광선을 발사하세요",
+        "다시 옆구리로 모아 재충전하며 총 10발을 발사합니다",
+      ],
+    },
+    "ultraman-beam": {
+      name: "울트라맨 광선",
+      badge: "빛의 거인",
+      featuredTag: "밈",
+      unitLabel: "발",
+      estimatedDurationLabel: "약 45초",
+      framingHint: "정면에 앉아 양어깨·팔꿈치·손이 화면에 들어오도록 하세요",
+      steps: [
+        "양팔을 양옆으로 활짝 펼쳐 가슴을 열고 컬러 타이머를 충전합니다",
+        "가슴 앞에서 한 팔은 세로, 한 팔은 가로로 '+' 십자 포즈를 취하세요",
+        "잠시 유지하면 스페시움 광선 발사! 다시 팔을 펼쳐 총 12발을 발사합니다",
+      ],
+    },
   },
 };
 
@@ -425,6 +633,7 @@ const EXERCISE_GROUPS: Readonly<
     {
       deskTitle: string;
       activeTitle: string;
+      funTitle: string;
       countFmt: (count: number) => string;
     }
   >
@@ -432,33 +641,42 @@ const EXERCISE_GROUPS: Readonly<
   zh: {
     deskTitle: "工位热身 · 无需挪座",
     activeTitle: "燃脂解压 · 略留空间",
+    funTitle: "趣味玩梗 · 快乐摸鱼",
     countFmt: (count) => `${count} 项`,
   },
   en: {
     deskTitle: "Desk Warm-up · Seated",
     activeTitle: "Active Relief · Room to Move",
+    funTitle: "Fun Memes · Seated Play",
     countFmt: (count) => `${count}`,
   },
   ja: {
     deskTitle: "デスク体操 · 座ったまま",
     activeTitle: "アクティブ · ストレス発散",
+    funTitle: "ネタ系 · 楽しくリフレッシュ",
     countFmt: (count) => `${count} 種目`,
   },
   ko: {
     deskTitle: "자리 스트레칭 · 앉아서",
     activeTitle: "활력 해소 · 가벼운 공간",
+    funTitle: "밈 운동 · 유쾌한 휴식",
     countFmt: (count) => `${count}개`,
   },
 };
 
 export function getExerciseGroupCopy(
-  category: "desk" | "active",
+  category: "desk" | "active" | "fun",
   count: number,
   locale: Locale = getLocale(),
 ): { title: string; countLabel: string } {
   const table = EXERCISE_GROUPS[locale] ?? EXERCISE_GROUPS.zh;
   return {
-    title: category === "desk" ? table.deskTitle : table.activeTitle,
+    title:
+      category === "desk"
+        ? table.deskTitle
+        : category === "active"
+          ? table.activeTitle
+          : table.funTitle,
     countLabel: table.countFmt(count),
   };
 }
@@ -511,6 +729,19 @@ export interface OverlayCopyTable {
   readonly punchComboBadge: (combo: number) => string;
   readonly punchHitPrompt: string;
   readonly punchFreePunch: string;
+  readonly airShotSwishToast: (reps: number, streak: number) => string;
+  readonly airShotHoopLabel: string;
+  readonly airShotReleaseLine: string;
+  readonly airShotPocketLine: string;
+  readonly ironShoulderToast: (reps: number, combo: number) => string;
+  readonly ironShoulderPadLeft: string;
+  readonly ironShoulderPadRight: string;
+  readonly kamehamehaToast: (reps: number) => string;
+  readonly kamehamehaChargeOrb: string;
+  readonly kamehamehaBlastNow: string;
+  readonly ultramanToast: (reps: number) => string;
+  readonly ultramanSpreadCue: string;
+  readonly ultramanCrossCue: string;
   readonly stepLabels: Readonly<{
     shrug: readonly [string, string, string];
     reach: readonly [string, string, string];
@@ -519,6 +750,10 @@ export interface OverlayCopyTable {
     neckTilt: readonly [string, string, string];
     punch: readonly [string, string, string];
     squat: readonly [string, string, string];
+    airShot: readonly [string, string, string];
+    ironShoulder: readonly [string, string, string];
+    kamehameha: readonly [string, string, string];
+    ultraman: readonly [string, string, string];
   }>;
   readonly badge: Readonly<{
     relaxArms: string;
@@ -553,6 +788,21 @@ export interface OverlayCopyTable {
     squatBottom: string;
     standUp: string;
     squatDown: string;
+    airShotLoad: string;
+    airShotShoot: string;
+    airShotFollow: string;
+    airShotReload: string;
+    ironShoulderLeft: string;
+    ironShoulderRight: string;
+    ironShoulderSwitch: string;
+    kamehamehaCharge: string;
+    kamehamehaCharging: string;
+    kamehamehaBlast: string;
+    kamehamehaFired: string;
+    ultramanSpread: string;
+    ultramanCharging: string;
+    ultramanCross: string;
+    ultramanFired: string;
   }>;
   readonly meter: Readonly<{
     calibrating: (pct: number) => string;
@@ -571,6 +821,14 @@ export interface OverlayCopyTable {
     sideBendDeg: (deg: number, target: number) => string;
     neckTiltDeg: (deg: number, target: number) => string;
     progressPct: (pct: number) => string;
+    airShotLoadPct: (pct: number) => string;
+    airShotStreakReps: (streak: number, reps: number, target: number) => string;
+    airShotReps: (reps: number, target: number) => string;
+    ironShoulderComboReps: (combo: number, reps: number, target: number) => string;
+    ironShoulderReps: (reps: number, target: number) => string;
+    chargePct: (pct: number) => string;
+    fireReady: string;
+    crossPct: (pct: number) => string;
   }>;
   readonly alignSquatFrame: string;
   readonly alignUpperFrame: string;
@@ -634,6 +892,21 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
     punchComboBadge: (combo) => `连击 x${combo}`,
     punchHitPrompt: "出拳击打",
     punchFreePunch: "自由出拳",
+    airShotSwishToast: (reps, streak) =>
+      streak >= 2 ? `空心入网 +1 · ${streak} 连中!` : `空心入网 x${reps} !`,
+    airShotHoopLabel: "空心入网",
+    airShotReleaseLine: "出手高度线",
+    airShotPocketLine: "胸前接球区",
+    ironShoulderToast: (reps, combo) =>
+      combo >= 2 ? `铁山靠 +1 · 两年半 x${combo}` : `铁山靠命中 x${reps} !`,
+    ironShoulderPadLeft: "← 左靠",
+    ironShoulderPadRight: "右靠 →",
+    kamehamehaToast: (reps) => `龟派气功发射 x${reps} !`,
+    kamehamehaChargeOrb: "蓄力中...",
+    kamehamehaBlastNow: "推出发射!",
+    ultramanToast: (reps) => `斯派修姆光线 x${reps} !`,
+    ultramanSpreadCue: "← 张臂充能 →",
+    ultramanCrossCue: "比「十」字发射",
     stepLabels: {
       shrug: ["1 耸起", "2 停顿", "3 落下"],
       reach: ["1 举过耳", "2 停 1 秒", "3 放下"],
@@ -642,6 +915,10 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       neckTilt: ["头肩回正", "侧歪保持", "回正换边"],
       punch: ["抬拳就绪", "击打沙袋", "拉回连击"],
       squat: ["1 下蹲", "2 蹲底", "3 站直"],
+      airShot: ["胸前抱球", "举手压腕", "收手再投"],
+      ironShoulder: ["坐正校准", "顶肩靠击", "换侧连靠"],
+      kamehameha: ["身侧蓄力", "蓄满气弹", "猛推发射"],
+      ultraman: ["张臂充能", "比十字手", "光线发射"],
     },
     badge: {
       relaxArms: "放下手臂",
@@ -676,6 +953,21 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       squatBottom: "蹲底到位 ✓",
       standUp: "起身站直",
       squatDown: "屈髋下蹲",
+      airShotLoad: "胸前抱球",
+      airShotShoot: "举手跳投",
+      airShotFollow: "压腕入网 ✓",
+      airShotReload: "收手接球",
+      ironShoulderLeft: "向左铁山靠",
+      ironShoulderRight: "向右铁山靠",
+      ironShoulderSwitch: "换边连靠",
+      kamehamehaCharge: "身侧合手",
+      kamehamehaCharging: "气弹蓄力",
+      kamehamehaBlast: "猛推发射!",
+      kamehamehaFired: "气功发射 ✓",
+      ultramanSpread: "张臂充能",
+      ultramanCharging: "计时器充能",
+      ultramanCross: "比十字发射",
+      ultramanFired: "光线发射 ✓",
     },
     meter: {
       calibrating: (pct) => `校准 ${pct}%`,
@@ -694,6 +986,14 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       sideBendDeg: (deg, target) => `侧弯 ${deg}° / ${target}°`,
       neckTiltDeg: (deg, target) => `歪头 ${deg}° / ${target}°`,
       progressPct: (pct) => `进度 ${pct}%`,
+      airShotLoadPct: (pct) => `抱球就绪 ${pct}%`,
+      airShotStreakReps: (streak, reps, target) => `${streak}连中 · ${reps}/${target}球`,
+      airShotReps: (reps, target) => `压腕出手 · ${reps}/${target}球`,
+      ironShoulderComboReps: (combo, reps, target) => `连靠 x${combo} · ${reps}/${target}靠`,
+      ironShoulderReps: (reps, target) => `左右顶肩 · ${reps}/${target}靠`,
+      chargePct: (pct) => `蓄力 ${pct}%`,
+      fireReady: "能量满格 · 发射!",
+      crossPct: (pct) => `十字对准 ${pct}%`,
     },
     alignSquatFrame: "请退后让肩、髋、膝进入参考框",
     alignUpperFrame: "请将头肩对准参考框",
@@ -755,6 +1055,21 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
     punchComboBadge: (combo) => `COMBO x${combo}`,
     punchHitPrompt: "Punch bag",
     punchFreePunch: "Free Punch",
+    airShotSwishToast: (reps, streak) =>
+      streak >= 2 ? `SWISH! +1 · ${streak} STREAK!` : `SWISH! #${reps}`,
+    airShotHoopLabel: "SWISH",
+    airShotReleaseLine: "Release line",
+    airShotPocketLine: "Shot pocket",
+    ironShoulderToast: (reps, combo) =>
+      combo >= 2 ? `BOOM! +1 · COMBO x${combo}` : `SHOULDER HIT x${reps}!`,
+    ironShoulderPadLeft: "← BUMP L",
+    ironShoulderPadRight: "BUMP R →",
+    kamehamehaToast: (reps) => `KAMEHAMEHA x${reps}!`,
+    kamehamehaChargeOrb: "Charging...",
+    kamehamehaBlastNow: "FIRE!",
+    ultramanToast: (reps) => `SPACIUM BEAM x${reps}!`,
+    ultramanSpreadCue: "← SPREAD WIDE →",
+    ultramanCrossCue: "MAKE '+' CROSS",
     stepLabels: {
       shrug: ["1 Lift", "2 Hold", "3 Drop"],
       reach: ["1 Raise", "2 Hold 1s", "3 Lower"],
@@ -763,6 +1078,10 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       neckTilt: ["1 Level", "2 Tilt", "3 Switch"],
       punch: ["1 Guard", "2 Hit", "3 Combo"],
       squat: ["1 Down", "2 Depth", "3 Stand"],
+      airShot: ["1 Load", "2 Shoot", "3 Reload"],
+      ironShoulder: ["1 Center", "2 Bump", "3 Groove"],
+      kamehameha: ["1 Cup", "2 Charge", "3 Blast"],
+      ultraman: ["1 Spread", "2 Cross +", "3 Fire"],
     },
     badge: {
       relaxArms: "Relax arms",
@@ -797,6 +1116,21 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       squatBottom: "Depth ✓",
       standUp: "Stand Up",
       squatDown: "Squat Down",
+      airShotLoad: "Load Ball",
+      airShotShoot: "Jump Shot",
+      airShotFollow: "Swish ✓",
+      airShotReload: "Reload",
+      ironShoulderLeft: "Bump Left",
+      ironShoulderRight: "Bump Right",
+      ironShoulderSwitch: "Switch Side",
+      kamehamehaCharge: "Cup Hands",
+      kamehamehaCharging: "Charging",
+      kamehamehaBlast: "FIRE NOW!",
+      kamehamehaFired: "Blasted ✓",
+      ultramanSpread: "Spread Arms",
+      ultramanCharging: "Charging",
+      ultramanCross: "Cross '+'",
+      ultramanFired: "Beam Fired ✓",
     },
     meter: {
       calibrating: (pct) => `Calib ${pct}%`,
@@ -815,6 +1149,14 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       sideBendDeg: (deg, target) => `Bend ${deg}°/${target}°`,
       neckTiltDeg: (deg, target) => `Tilt ${deg}°/${target}°`,
       progressPct: (pct) => `Progress ${pct}%`,
+      airShotLoadPct: (pct) => `Load ${pct}%`,
+      airShotStreakReps: (streak, reps, target) => `Streak ${streak} · ${reps}/${target}`,
+      airShotReps: (reps, target) => `Shoot · ${reps}/${target}`,
+      ironShoulderComboReps: (combo, reps, target) => `Combo x${combo} · ${reps}/${target}`,
+      ironShoulderReps: (reps, target) => `Bump L/R · ${reps}/${target}`,
+      chargePct: (pct) => `Charge ${pct}%`,
+      fireReady: "Charged · FIRE!",
+      crossPct: (pct) => `Cross ${pct}%`,
     },
     alignSquatFrame: "Step back so shoulders, hips & knees fit inside frame",
     alignUpperFrame: "Align head & shoulders inside frame",
@@ -876,6 +1218,21 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
     punchComboBadge: (combo) => `連打 x${combo}`,
     punchHitPrompt: "パンチ！",
     punchFreePunch: "自由連打",
+    airShotSwishToast: (reps, streak) =>
+      streak >= 2 ? `スウィッシュ! +1 · ${streak} 連続!` : `シュート成功 x${reps}!`,
+    airShotHoopLabel: "スウィッシュ",
+    airShotReleaseLine: "リリース線",
+    airShotPocketLine: "構え位置",
+    ironShoulderToast: (reps, combo) =>
+      combo >= 2 ? `鉄山靠 +1 · 連撃 x${combo}` : `鉄山靠ヒット x${reps}!`,
+    ironShoulderPadLeft: "← 左靠",
+    ironShoulderPadRight: "右靠 →",
+    kamehamehaToast: (reps) => `かめはめ波 x${reps}!`,
+    kamehamehaChargeOrb: "チャージ中...",
+    kamehamehaBlastNow: "発射！",
+    ultramanToast: (reps) => `スペシウム光線 x${reps}!`,
+    ultramanSpreadCue: "← 腕を広げる →",
+    ultramanCrossCue: "「十」字で発射",
     stepLabels: {
       shrug: ["1 すくめ", "2 キープ", "3 下ろす"],
       reach: ["1 挙手", "2 1秒維持", "3 下ろす"],
@@ -884,6 +1241,10 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       neckTilt: ["肩水平", "首傾げる", "戻し切替"],
       punch: ["構える", "打つ", "引いて連打"],
       squat: ["1 しゃがむ", "2 ボトム", "3 立つ"],
+      airShot: ["胸前構え", "頭上リリース", "戻し構え"],
+      ironShoulder: ["中央校正", "肩アタック", "切替連打"],
+      kamehameha: ["横で構え", "気弾満タン", "一気に発射"],
+      ultraman: ["腕広げ充電", "十字ポーズ", "光線発射"],
     },
     badge: {
       relaxArms: "腕を下ろす",
@@ -918,6 +1279,21 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       squatBottom: "ボトム ✓",
       standUp: "立ち上がる",
       squatDown: "しゃがむ",
+      airShotLoad: "ボール構え",
+      airShotShoot: "シュート！",
+      airShotFollow: "スウィッシュ ✓",
+      airShotReload: "胸前へ戻す",
+      ironShoulderLeft: "左へ鉄山靠",
+      ironShoulderRight: "右へ鉄山靠",
+      ironShoulderSwitch: "反対へ切替",
+      kamehamehaCharge: "横で構え",
+      kamehamehaCharging: "気弾チャージ",
+      kamehamehaBlast: "今だ発射!",
+      kamehamehaFired: "発射完了 ✓",
+      ultramanSpread: "腕を広げる",
+      ultramanCharging: "タイマー充電",
+      ultramanCross: "十字で発射",
+      ultramanFired: "光線発射 ✓",
     },
     meter: {
       calibrating: (pct) => `校正 ${pct}%`,
@@ -936,6 +1312,14 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       sideBendDeg: (deg, target) => `体側 ${deg}°/${target}°`,
       neckTiltDeg: (deg, target) => `傾き ${deg}°/${target}°`,
       progressPct: (pct) => `進捗 ${pct}%`,
+      airShotLoadPct: (pct) => `構え ${pct}%`,
+      airShotStreakReps: (streak, reps, target) => `${streak}連続 · ${reps}/${target}`,
+      airShotReps: (reps, target) => `シュート · ${reps}/${target}`,
+      ironShoulderComboReps: (combo, reps, target) => `連撃 x${combo} · ${reps}/${target}`,
+      ironShoulderReps: (reps, target) => `左右連打 · ${reps}/${target}`,
+      chargePct: (pct) => `チャージ ${pct}%`,
+      fireReady: "満タン · 発射!",
+      crossPct: (pct) => `十字 ${pct}%`,
     },
     alignSquatFrame: "少し下がって肩・腰・膝を枠内に合わせてください",
     alignUpperFrame: "頭と肩を枠内に合わせてください",
@@ -997,6 +1381,21 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
     punchComboBadge: (combo) => `콤보 x${combo}`,
     punchHitPrompt: "펀치 타격",
     punchFreePunch: "자유 펀치",
+    airShotSwishToast: (reps, streak) =>
+      streak >= 2 ? `클린 슛 +1 · ${streak}연속!` : `클린 슛 x${reps}!`,
+    airShotHoopLabel: "클린 슛",
+    airShotReleaseLine: "릴리스선",
+    airShotPocketLine: "슛 준비선",
+    ironShoulderToast: (reps, combo) =>
+      combo >= 2 ? `철산고 +1 · 콤보 x${combo}` : `철산고 명중 x${reps}!`,
+    ironShoulderPadLeft: "← 왼쪽 타격",
+    ironShoulderPadRight: "오른쪽 타격 →",
+    kamehamehaToast: (reps) => `에네르기파 x${reps}!`,
+    kamehamehaChargeOrb: "충전 중...",
+    kamehamehaBlastNow: "발사!",
+    ultramanToast: (reps) => `스페시움 광선 x${reps}!`,
+    ultramanSpreadCue: "← 팔 펼치기 →",
+    ultramanCrossCue: "'+' 십자 발사",
     stepLabels: {
       shrug: ["1 올리기", "2 멈춤", "3 내리기"],
       reach: ["1 만세", "2 1초유지", "3 내리기"],
@@ -1005,6 +1404,10 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       neckTilt: ["어깨 수평", "목 기울임", "중앙 전환"],
       punch: ["가드", "타격", "회수 연타"],
       squat: ["1 앉기", "2 최저점", "3 일어서기"],
+      airShot: ["공 잡기", "머리위 슛", "재장전"],
+      ironShoulder: ["중앙 보정", "어깨 타격", "리듬 연타"],
+      kamehameha: ["옆구리 충전", "에너지 만땅", "밀어 발사"],
+      ultraman: ["팔 펼쳐 충전", "십자 포즈", "광선 발사"],
     },
     badge: {
       relaxArms: "팔 내리기",
@@ -1039,6 +1442,21 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       squatBottom: "최저점 ✓",
       standUp: "일어서기",
       squatDown: "앉기",
+      airShotLoad: "공 잡기",
+      airShotShoot: "점프슛!",
+      airShotFollow: "클린 슛 ✓",
+      airShotReload: "재장전",
+      ironShoulderLeft: "왼쪽 철산고",
+      ironShoulderRight: "오른쪽 철산고",
+      ironShoulderSwitch: "반대쪽 연타",
+      kamehamehaCharge: "옆구리 모으기",
+      kamehamehaCharging: "기 충전 중",
+      kamehamehaBlast: "지금 발사!",
+      kamehamehaFired: "발사 완료 ✓",
+      ultramanSpread: "팔 활짝 열기",
+      ultramanCharging: "타이머 충전",
+      ultramanCross: "십자 포즈",
+      ultramanFired: "광선 발사 ✓",
     },
     meter: {
       calibrating: (pct) => `보정 ${pct}%`,
@@ -1057,6 +1475,14 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       sideBendDeg: (deg, target) => `기울임 ${deg}°/${target}°`,
       neckTiltDeg: (deg, target) => `목 기울임 ${deg}°/${target}°`,
       progressPct: (pct) => `진행 ${pct}%`,
+      airShotLoadPct: (pct) => `준비 ${pct}%`,
+      airShotStreakReps: (streak, reps, target) => `${streak}연속 · ${reps}/${target}`,
+      airShotReps: (reps, target) => `슛 · ${reps}/${target}`,
+      ironShoulderComboReps: (combo, reps, target) => `콤보 x${combo} · ${reps}/${target}`,
+      ironShoulderReps: (reps, target) => `좌우 타격 · ${reps}/${target}`,
+      chargePct: (pct) => `충전 ${pct}%`,
+      fireReady: "충전 완료 · 발사!",
+      crossPct: (pct) => `십자 ${pct}%`,
     },
     alignSquatFrame: "뒤로 물러나 어깨·골반·무릎을 프레임에 맞춰주세요",
     alignUpperFrame: "머리와 어깨를 프레임에 맞춰주세요",

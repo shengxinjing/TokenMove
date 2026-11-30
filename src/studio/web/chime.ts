@@ -176,6 +176,93 @@ export function playPunchImpact(): void {
   }
 }
 
+export function playSwishSound(): void {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+
+    // Crisp net swish: high-passed noise envelope sweeping downward like nylon mesh.
+    const noiseLength = Math.max(1, Math.floor(ctx.sampleRate * 0.16));
+    const noiseBuffer = ctx.createBuffer(1, noiseLength, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < noiseLength; i += 1) {
+      const k = i / noiseLength;
+      const env = Math.sin(k * Math.PI) * (1 - k * 0.45);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(3400, now);
+    filter.frequency.exponentialRampToValueAtTime(1150, now + 0.15);
+    filter.Q.setValueAtTime(1.6, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.19, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.17);
+
+    // Bright bucket-made sparkle chord.
+    scheduleTone(ctx, 880, 0.03, 0.09, 0.08);
+    scheduleTone(ctx, 1318.5, 0.075, 0.12, 0.075);
+  } catch {
+    // WebAudio swish is best-effort and must never interrupt tracking.
+  }
+}
+
+export function playEnergyBlast(): void {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+
+    // Rising sci-fi plasma laser sweep + sub punch.
+    const beamOsc = ctx.createOscillator();
+    const beamGain = ctx.createGain();
+    beamOsc.type = "sawtooth";
+    beamOsc.frequency.setValueAtTime(220, now);
+    beamOsc.frequency.exponentialRampToValueAtTime(980, now + 0.09);
+    beamOsc.frequency.exponentialRampToValueAtTime(340, now + 0.28);
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.setValueAtTime(2600, now);
+    lowpass.frequency.exponentialRampToValueAtTime(900, now + 0.28);
+
+    beamGain.gain.setValueAtTime(0.0001, now);
+    beamGain.gain.exponentialRampToValueAtTime(0.14, now + 0.025);
+    beamGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.29);
+
+    beamOsc.connect(lowpass);
+    lowpass.connect(beamGain);
+    beamGain.connect(ctx.destination);
+    beamOsc.start(now);
+    beamOsc.stop(now + 0.31);
+
+    // Harmonic shimmer chime on top.
+    scheduleTone(ctx, 659.25, 0.02, 0.14, 0.08);
+    scheduleTone(ctx, 1046.5, 0.06, 0.18, 0.085);
+  } catch {
+    // WebAudio blast is best-effort and must never interrupt tracking.
+  }
+}
+
 export function playCompletionChime(): void {
   try {
     const ctx = getSharedAudioContext();

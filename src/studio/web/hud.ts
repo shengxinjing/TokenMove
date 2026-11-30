@@ -45,7 +45,8 @@ export function resolveExerciseVisualTone(
       phase === "calibrating" ||
       phase === "awaiting-rest" ||
       phase === "awaiting-close" ||
-      phase === "awaiting-guard"
+      phase === "awaiting-guard" ||
+      phase === "awaiting-load"
     ) {
       return "calibrating";
     }
@@ -56,7 +57,8 @@ export function resolveExerciseVisualTone(
     phase === "calibrating" ||
     phase === "awaiting-rest" ||
     phase === "awaiting-close" ||
-    phase === "awaiting-guard"
+    phase === "awaiting-guard" ||
+    phase === "awaiting-load"
   ) {
     return "calibrating";
   }
@@ -110,6 +112,52 @@ export function resolveExerciseVisualTone(
     }
     if (phase === "punching" && (metrics?.punchProgress ?? 0) >= 0.75) {
       return "success";
+    }
+    return "active";
+  }
+
+  if (exerciseId === "air-shot") {
+    if (phase === "reloading") {
+      return "return";
+    }
+    if (phase === "shooting" && (metrics?.shotProgress ?? 0) >= 0.85) {
+      return "success";
+    }
+    return "active";
+  }
+
+  if (exerciseId === "iron-shoulder") {
+    if (phase === "returning") {
+      return "return";
+    }
+    if (phase === "bumping" && (metrics?.bumpProgress ?? 0) >= 0.75) {
+      return "success";
+    }
+    return "active";
+  }
+
+  if (exerciseId === "kamehameha") {
+    if (phase === "firing" || phase === "charged") {
+      return "success";
+    }
+    if (phase === "cooldown") {
+      return "return";
+    }
+    if (phase === "charging") {
+      return "calibrating";
+    }
+    return "active";
+  }
+
+  if (exerciseId === "ultraman-beam") {
+    if (phase === "firing" || phase === "crossing") {
+      return "success";
+    }
+    if (phase === "cooldown") {
+      return "return";
+    }
+    if (phase === "charging") {
+      return "calibrating";
     }
     return "active";
   }
@@ -315,6 +363,78 @@ export function formatSessionGuidance(
         return dyn.punchCombo(combo);
       }
       return dyn.punchReady;
+    }
+    if (context && context.exerciseId === "air-shot") {
+      if (context.phase === "framing") {
+        return formatGuidance(code, locale);
+      }
+      if (context.phase === "awaiting-load") {
+        return dyn.airShotLoad;
+      }
+      if (context.phase === "reloading") {
+        return dyn.airShotReload;
+      }
+      const streak = Math.round(context.metrics.streak ?? 0);
+      if (context.phase === "shooting" && (context.metrics.shotProgress ?? 0) >= 0.85) {
+        return dyn.airShotFollow;
+      }
+      if (streak >= 3) {
+        return dyn.airShotStreak(streak);
+      }
+      return dyn.airShotShoot;
+    }
+    if (context && context.exerciseId === "iron-shoulder") {
+      if (context.phase === "framing") {
+        return formatGuidance(code, locale);
+      }
+      if (context.phase === "calibrating") {
+        return dyn.ironShoulderCalibrating;
+      }
+      const sideLabel =
+        (context.metrics.targetSide ?? -1) < 0 ? dyn.leftSide : dyn.rightSide;
+      const combo = Math.round(context.metrics.combo ?? 0);
+      if (context.phase === "returning" && code === "iron-shoulder-switch") {
+        return dyn.ironShoulderSwitch(sideLabel);
+      }
+      if (combo >= 3) {
+        return dyn.ironShoulderCombo(combo, sideLabel);
+      }
+      return dyn.ironShoulderBump(sideLabel);
+    }
+    if (context && context.exerciseId === "kamehameha") {
+      if (context.phase === "framing") {
+        return formatGuidance(code, locale);
+      }
+      if (context.phase === "charging") {
+        return dyn.kamehamehaCharging;
+      }
+      if (context.phase === "charged") {
+        const blastDirLabel =
+          (context.metrics.chargeSide ?? -1) < 0 ? dyn.rightSide : dyn.leftSide;
+        return dyn.kamehamehaBlast(blastDirLabel);
+      }
+      if (context.phase === "firing" || context.phase === "cooldown") {
+        return dyn.kamehamehaFired;
+      }
+      return dyn.kamehamehaReady;
+    }
+    if (context && context.exerciseId === "ultraman-beam") {
+      if (context.phase === "framing") {
+        return formatGuidance(code, locale);
+      }
+      if (context.phase === "charging") {
+        return dyn.ultramanCharging;
+      }
+      if (context.phase === "charged") {
+        return dyn.ultramanCross;
+      }
+      if (context.phase === "crossing") {
+        return dyn.ultramanHold;
+      }
+      if (context.phase === "firing" || context.phase === "cooldown") {
+        return dyn.ultramanFired;
+      }
+      return dyn.ultramanSpread;
     }
     return formatGuidance(code, locale);
   }

@@ -1,4 +1,7 @@
+import { AirShotTracker } from "./air-shot.js";
 import { ChestOpenTracker } from "./chest-open.js";
+import { IronShoulderTracker } from "./iron-shoulder.js";
+import { KamehamehaTracker } from "./kamehameha.js";
 import { NeckTiltTracker } from "./neck-tilt.js";
 import { NeckWriteTracker } from "./neck-write.js";
 import { OverheadReachTracker } from "./overhead-reach.js";
@@ -7,11 +10,12 @@ import { ShoulderShrugTracker } from "./shoulder-shrug.js";
 import { SideBendTracker } from "./side-bend.js";
 import { SquatTracker } from "./squat.js";
 import type { ExerciseId, ExerciseTracker, GuidanceCode } from "./types.js";
+import { UltramanBeamTracker } from "./ultraman-beam.js";
 
 export interface ExerciseDefinition {
   readonly id: ExerciseId;
   readonly name: string;
-  readonly category: "desk" | "active";
+  readonly category: "desk" | "active" | "fun";
   readonly badge: string;
   readonly featuredTag?: string;
   readonly targetReps: number;
@@ -169,6 +173,82 @@ export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
       "起身完全站直完成 1 次，共 20 次",
     ],
     createTracker: () => new SquatTracker(),
+  },
+  {
+    id: "air-shot",
+    name: "空气投篮",
+    category: "fun",
+    badge: "丝滑压腕",
+    featuredTag: "热门",
+    targetReps: 15,
+    unitLabel: "球",
+    estimatedDurationLabel: "约 45 秒",
+    accent: "coral",
+    framingHint: "坐正面向镜头，头顶上方留一点空间，双肩与投篮手入镜即可",
+    startGuidance: "air-shot-ready",
+    steps: [
+      "坐正面向屏幕，手放在胸前/下巴前做出虚拟抱球准备",
+      "单手或双手标准跳投举过头顶压腕出手，触发空心入网特效",
+      "收回投篮手回到胸前重新接球，连投 15 球完成热身",
+    ],
+    createTracker: () => new AirShotTracker(),
+  },
+  {
+    id: "iron-shoulder",
+    name: "铁山靠",
+    category: "fun",
+    badge: "两年半功底",
+    featuredTag: "玩梗",
+    targetReps: 20,
+    unitLabel: "靠",
+    estimatedDurationLabel: "约 40 秒",
+    accent: "amber",
+    framingHint: "坐正面向镜头，头肩完整入镜，左右肩旁稍微留出一点活动余量",
+    startGuidance: "iron-shoulder-ready",
+    steps: [
+      "正对镜头坐正静止 0.35 秒完成中线校准",
+      "随着节奏左右发力顶肩靠击画面两侧撞击垫，活动胸椎与肩背",
+      "左右交替连靠或回正再靠均可计数，连靠 20 次激活状态",
+    ],
+    createTracker: () => new IronShoulderTracker(),
+  },
+  {
+    id: "kamehameha",
+    name: "龟派气功",
+    category: "fun",
+    badge: "中二蓄力",
+    featuredTag: "玩梗",
+    targetReps: 10,
+    unitLabel: "发",
+    estimatedDurationLabel: "约 50 秒",
+    accent: "sky",
+    framingHint: "坐正面向镜头，双肩与双手完整入镜，向一侧收手蓄力",
+    startGuidance: "kamehameha-charge",
+    steps: [
+      "双手合拢收在身体左侧或右侧腰胸旁，保持 0.25 秒凝聚蓝色气弹",
+      "待能量球蓄满后，双手并拢向对侧或正前方猛力推出发射气功波",
+      "再次收手到身侧蓄力连发，共发射 10 发龟派气功",
+    ],
+    createTracker: () => new KamehamehaTracker(),
+  },
+  {
+    id: "ultraman-beam",
+    name: "奥特曼光线",
+    category: "fun",
+    badge: "光之巨人",
+    featuredTag: "玩梗",
+    targetReps: 12,
+    unitLabel: "发",
+    estimatedDurationLabel: "约 45 秒",
+    accent: "mint",
+    framingHint: "坐正面向镜头，双肩、双肘与双手入镜即可，胸前留出比划空间",
+    startGuidance: "ultraman-spread",
+    steps: [
+      "双臂向两侧张开扩胸，为胸前彩色计时器充能（顺便开肩）",
+      "双手在胸前迅速比出经典「十」字交叉手势（一小臂竖直、另一小臂横抵）",
+      "保持十字姿势瞬间发射斯派修姆光线，再次张臂充能连发 12 发",
+    ],
+    createTracker: () => new UltramanBeamTracker(),
   },
 ];
 

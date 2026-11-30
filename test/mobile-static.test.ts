@@ -288,6 +288,10 @@ test("resolveEffectiveFacingMode respects actual track facingMode when fallback 
 
 test("resolveExerciseIdFromQuery resolves valid exercise IDs and falls back cleanly", () => {
   assert.equal(resolveExerciseIdFromQuery("punch-bag"), "punch-bag");
+  assert.equal(resolveExerciseIdFromQuery("air-shot"), "air-shot");
+  assert.equal(resolveExerciseIdFromQuery("iron-shoulder"), "iron-shoulder");
+  assert.equal(resolveExerciseIdFromQuery("kamehameha"), "kamehameha");
+  assert.equal(resolveExerciseIdFromQuery("ultraman-beam"), "ultraman-beam");
   assert.equal(resolveExerciseIdFromQuery("  neck-tilt "), "neck-tilt");
   assert.equal(resolveExerciseIdFromQuery("squat"), "squat");
   assert.equal(

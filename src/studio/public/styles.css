@@ -584,6 +584,10 @@ a {
   background: var(--coral-bright);
 }
 
+.exercise-group[data-category="fun"] .exercise-group-dot {
+  background: var(--amber-bright);
+}
+
 .exercise-group-count {
   padding: 1px 8px;
   border-radius: 999px;
