@@ -290,8 +290,14 @@ test("resolveExerciseIdFromQuery resolves valid exercise IDs and falls back clea
   assert.equal(resolveExerciseIdFromQuery("punch-bag"), "punch-bag");
   assert.equal(resolveExerciseIdFromQuery("air-shot"), "air-shot");
   assert.equal(resolveExerciseIdFromQuery("iron-shoulder"), "iron-shoulder");
-  assert.equal(resolveExerciseIdFromQuery("kamehameha"), "kamehameha");
-  assert.equal(resolveExerciseIdFromQuery("ultraman-beam"), "ultraman-beam");
+  assert.equal(
+    resolveExerciseIdFromQuery("kamehameha"),
+    EXERCISE_CATALOG[0]!.id,
+  );
+  assert.equal(
+    resolveExerciseIdFromQuery("ultraman-beam"),
+    EXERCISE_CATALOG[0]!.id,
+  );
   assert.equal(resolveExerciseIdFromQuery("  neck-tilt "), "neck-tilt");
   assert.equal(resolveExerciseIdFromQuery("squat"), "squat");
   assert.equal(

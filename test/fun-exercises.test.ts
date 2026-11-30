@@ -441,26 +441,26 @@ test("UltramanBeamTracker requires arm spread charge before '+' cross and accept
 // 5. Catalog, HUD tones & dynamic guidance integration
 // ---------------------------------------------------------------------------
 
-test("All 4 fun meme exercises are registered under category 'fun' with HUD tones and guidance", () => {
-  const funIds = [
-    "air-shot",
-    "iron-shoulder",
-    "kamehameha",
-    "ultraman-beam",
-  ] as const;
+test("Active fun exercises are registered under category 'fun' with HUD tones and guidance", () => {
+  const activeFunIds = ["air-shot", "iron-shoulder"] as const;
 
   const funCatalog = EXERCISE_CATALOG.filter((ex) => ex.category === "fun");
   assert.deepEqual(
     funCatalog.map((ex) => ex.id),
-    [...funIds],
+    [...activeFunIds],
   );
 
-  for (const id of funIds) {
+  for (const id of activeFunIds) {
     const def = getExerciseDefinition(id);
     assert.equal(def.category, "fun");
     const tracker = def.createTracker();
     assert.equal(tracker.id, id);
   }
+
+  assert.equal(
+    EXERCISE_CATALOG.some((ex) => ex.id === "kamehameha" || ex.id === "ultraman-beam"),
+    false,
+  );
 
   assert.equal(resolveExerciseVisualTone("air-shot", "awaiting-load", true), "calibrating");
   assert.equal(

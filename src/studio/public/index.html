@@ -102,7 +102,7 @@
             <canvas id="pose-overlay" aria-hidden="true"></canvas>
 
             <div id="mobile-live-hud" class="mobile-live-hud" hidden aria-live="polite">
-              <span id="mobile-live-exercise" class="mobile-live-exercise">下巴写「米」</span>
+              <span id="mobile-live-exercise" class="mobile-live-exercise">下巴写米</span>
               <span id="mobile-live-reps" class="mobile-live-reps">0 / 10</span>
             </div>
 
@@ -159,6 +159,64 @@
             </div>
           </div>
 
+          <div class="stage-bottom">
+            <section class="panel panel-progress">
+              <div class="panel-header">
+                <h2 class="panel-title" data-i18n="panel.progress">实时进度</h2>
+                <span id="phase-badge" class="pill pill-muted">未开始</span>
+              </div>
+
+              <div class="progress-body">
+                <div class="progress-meter">
+                  <div class="rep-row">
+                    <span id="rep-count" class="rep-count">0</span>
+                    <span id="rep-target" class="rep-target">/ 10</span>
+                  </div>
+
+                  <div class="progress-track" aria-hidden="true">
+                    <div id="progress-fill" class="progress-fill"></div>
+                  </div>
+                </div>
+
+                <div class="actions">
+                  <button id="start-btn" type="button" class="btn btn-primary">
+                    开始摄像头验证
+                  </button>
+                  <button id="cancel-btn" type="button" class="btn btn-danger" hidden data-i18n="btn.cancel">
+                    停止并释放摄像头
+                  </button>
+                  <button id="snooze-btn" type="button" class="btn btn-secondary" hidden>
+                    稍后提醒
+                  </button>
+                </div>
+              </div>
+
+              <div id="summary-card" class="summary-card" hidden>
+                <h3 id="summary-title" class="summary-title">已完成</h3>
+                <p id="summary-meta" class="summary-meta"></p>
+                <p id="summary-note" class="summary-note"></p>
+                <button
+                  id="retry-sync-btn"
+                  type="button"
+                  class="btn btn-secondary btn-compact"
+                  hidden
+                  data-i18n="btn.retrySync"
+                >
+                  重试核销
+                </button>
+              </div>
+            </section>
+
+            <section class="panel panel-guide">
+              <h2 class="panel-title" data-i18n="panel.guide">机位与步骤</h2>
+              <p id="framing-hint" class="framing-hint"></p>
+              <ol id="exercise-steps" class="exercise-steps"></ol>
+              <p class="privacy-note" data-i18n="panel.privacy">
+                视频帧与骨骼关键点只留在当前浏览器内存，完成、取消、切走标签页或超时都会立刻停止摄像头轨道。
+              </p>
+            </section>
+          </div>
+
           <section id="debug-panel" class="debug-panel" hidden aria-label="调试指标">
             <h2 class="debug-title">Debug Metrics</h2>
             <pre id="debug-text" class="debug-text"></pre>
@@ -178,49 +236,6 @@
               aria-label="动作列表"
               data-i18n-aria-label="panel.exercises"
             ></div>
-          </section>
-
-          <section class="panel panel-progress">
-            <div class="panel-header">
-              <h2 class="panel-title" data-i18n="panel.progress">实时进度</h2>
-              <span id="phase-badge" class="pill pill-muted">未开始</span>
-            </div>
-
-            <div class="rep-row">
-              <span id="rep-count" class="rep-count">0</span>
-              <span id="rep-target" class="rep-target">/ 10</span>
-            </div>
-
-            <div class="progress-track" aria-hidden="true">
-              <div id="progress-fill" class="progress-fill"></div>
-            </div>
-
-            <div class="actions">
-              <button id="start-btn" type="button" class="btn btn-primary">
-                开始摄像头验证
-              </button>
-              <button id="cancel-btn" type="button" class="btn btn-danger" hidden data-i18n="btn.cancel">
-                停止并释放摄像头
-              </button>
-              <button id="snooze-btn" type="button" class="btn btn-secondary" hidden>
-                稍后提醒
-              </button>
-            </div>
-
-            <div id="summary-card" class="summary-card" hidden>
-              <h3 id="summary-title" class="summary-title">已完成</h3>
-              <p id="summary-meta" class="summary-meta"></p>
-              <p id="summary-note" class="summary-note"></p>
-              <button
-                id="retry-sync-btn"
-                type="button"
-                class="btn btn-secondary btn-compact"
-                hidden
-                data-i18n="btn.retrySync"
-              >
-                重试核销
-              </button>
-            </div>
           </section>
 
           <section id="schedule-panel" class="panel schedule-panel" hidden aria-label="提醒节奏设置" data-i18n-aria-label="panel.schedule">
@@ -297,15 +312,6 @@
               </button>
               <p id="schedule-feedback" class="schedule-feedback" aria-live="polite"></p>
             </div>
-          </section>
-
-          <section class="panel panel-guide">
-            <h2 class="panel-title" data-i18n="panel.guide">机位与步骤</h2>
-            <p id="framing-hint" class="framing-hint"></p>
-            <ol id="exercise-steps" class="exercise-steps"></ol>
-            <p class="privacy-note" data-i18n="panel.privacy">
-              视频帧与骨骼关键点只留在当前浏览器内存，完成、取消、切走标签页或超时都会立刻停止摄像头轨道。
-            </p>
           </section>
         </aside>
       </main>

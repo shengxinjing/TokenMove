@@ -16,7 +16,7 @@ export const EXERCISE_COPY: Readonly<
 > = {
   zh: {
     "neck-write": {
-      name: "下巴写「米」",
+      name: "下巴写米",
       badge: "颈椎活络",
       unitLabel: "个",
       estimatedDurationLabel: "约 90 秒",
@@ -40,7 +40,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "side-bend": {
-      name: "坐姿侧腰伸展",
+      name: "侧腰伸展",
       badge: "侧腰拉伸",
       unitLabel: "次",
       estimatedDurationLabel: "约 80 秒",
@@ -52,7 +52,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "neck-tilt": {
-      name: "左右歪头拉伸",
+      name: "歪头拉伸",
       badge: "颈侧放松",
       unitLabel: "次",
       estimatedDurationLabel: "约 65 秒",
@@ -64,7 +64,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "overhead-reach": {
-      name: "桌面举手伸展",
+      name: "举手伸展",
       badge: "上肢伸展",
       unitLabel: "次",
       estimatedDurationLabel: "约 65 秒",
@@ -76,7 +76,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "chest-open": {
-      name: "W 字扩胸开肩",
+      name: "扩胸开肩",
       badge: "挺胸开肩",
       unitLabel: "次",
       estimatedDurationLabel: "约 50 秒",
@@ -167,7 +167,7 @@ export const EXERCISE_COPY: Readonly<
   },
   en: {
     "neck-write": {
-      name: 'Chin Trace "Mi"',
+      name: 'Chin "Mi"',
       badge: "Neck Mobility",
       unitLabel: "reps",
       estimatedDurationLabel: "~90s",
@@ -179,7 +179,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "shoulder-shrug": {
-      name: "Shoulder Shrugs",
+      name: "Shrugs",
       badge: "Neck & Trap Relief",
       unitLabel: "reps",
       estimatedDurationLabel: "~55s",
@@ -191,7 +191,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "side-bend": {
-      name: "Seated Side Bend",
+      name: "Side Bend",
       badge: "Side Stretch",
       unitLabel: "reps",
       estimatedDurationLabel: "~80s",
@@ -203,7 +203,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "neck-tilt": {
-      name: "Neck Side Tilt",
+      name: "Neck Tilt",
       badge: "Lateral Neck",
       unitLabel: "reps",
       estimatedDurationLabel: "~65s",
@@ -215,7 +215,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "overhead-reach": {
-      name: "Overhead Reach",
+      name: "Arm Raise",
       badge: "Upper Stretch",
       unitLabel: "reps",
       estimatedDurationLabel: "~65s",
@@ -227,7 +227,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "chest-open": {
-      name: "W-Shape Chest Open",
+      name: "Chest Open",
       badge: "Posture Reset",
       unitLabel: "reps",
       estimatedDurationLabel: "~50s",
@@ -239,9 +239,9 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "punch-bag": {
-      name: "Virtual Punch Bag",
-      badge: "Interactive Bag",
-      featuredTag: "Interactive",
+      name: "Punch Bag",
+      badge: "Stress Relief",
+      featuredTag: "Play",
       unitLabel: "hits",
       estimatedDurationLabel: "~40s",
       framingHint: "Stay seated facing the screen with shoulders and fists visible (elbows optional)",
@@ -252,7 +252,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     squat: {
-      name: "Bodyweight Squats",
+      name: "Squats",
       badge: "Full Body",
       unitLabel: "reps",
       estimatedDurationLabel: "~75s",
@@ -264,7 +264,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "air-shot": {
-      name: "Air Jump Shot",
+      name: "Air Shot",
       badge: "Clean Swish",
       featuredTag: "Hot",
       unitLabel: "shots",
@@ -277,7 +277,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "iron-shoulder": {
-      name: "Iron Shoulder Bump",
+      name: "Iron Shoulder",
       badge: "2.5-Yr Classic",
       featuredTag: "Meme",
       unitLabel: "bumps",
@@ -290,7 +290,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     kamehameha: {
-      name: "Kamehameha Blast",
+      name: "Kamehameha",
       badge: "Anime Power",
       featuredTag: "Meme",
       unitLabel: "blasts",
@@ -318,7 +318,7 @@ export const EXERCISE_COPY: Readonly<
   },
   ja: {
     "neck-write": {
-      name: "あごで「米」を描く",
+      name: "あごで「米」",
       badge: "首ほぐし",
       unitLabel: "回",
       estimatedDurationLabel: "約 90 秒",
@@ -330,7 +330,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "shoulder-shrug": {
-      name: "肩すくめリラックス",
+      name: "肩すくめ",
       badge: "肩こり解消",
       unitLabel: "回",
       estimatedDurationLabel: "約 55 秒",
@@ -342,7 +342,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "side-bend": {
-      name: "座位体側ストレッチ",
+      name: "体側伸ばし",
       badge: "脇腹伸ばし",
       unitLabel: "回",
       estimatedDurationLabel: "約 80 秒",
@@ -354,7 +354,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "neck-tilt": {
-      name: "左右首傾げストレッチ",
+      name: "首傾げ",
       badge: "首側面ほぐし",
       unitLabel: "回",
       estimatedDurationLabel: "約 65 秒",
@@ -366,7 +366,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "overhead-reach": {
-      name: "デスク挙手ストレッチ",
+      name: "挙手伸ばし",
       badge: "上半身伸ばし",
       unitLabel: "回",
       estimatedDurationLabel: "約 65 秒",
@@ -378,7 +378,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "chest-open": {
-      name: "W 字胸開きストレッチ",
+      name: "胸開き",
       badge: "巻き肩ケア",
       unitLabel: "回",
       estimatedDurationLabel: "約 50 秒",
@@ -390,9 +390,9 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "punch-bag": {
-      name: "バーチャルサンドバッグ",
+      name: "サンドバッグ",
       badge: "ストレス発散",
-      featuredTag: "インタラクティブ",
+      featuredTag: "体感",
       unitLabel: "発",
       estimatedDurationLabel: "約 40 秒",
       framingHint: "座ったまま画面正面で、両肩と拳が映れば OK（肘は不要）",
@@ -415,7 +415,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "air-shot": {
-      name: "エアバスケシュート",
+      name: "エアシュート",
       badge: "華麗スウィッシュ",
       featuredTag: "人気",
       unitLabel: "本",
@@ -469,7 +469,7 @@ export const EXERCISE_COPY: Readonly<
   },
   ko: {
     "neck-write": {
-      name: '턱으로 "米" 쓰기',
+      name: '턱 "米" 쓰기',
       badge: "목 긴장 완화",
       unitLabel: "회",
       estimatedDurationLabel: "약 90초",
@@ -481,7 +481,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "shoulder-shrug": {
-      name: "어깨 으쓱 릴랙스",
+      name: "어깨 으쓱",
       badge: "어깨 풀기",
       unitLabel: "회",
       estimatedDurationLabel: "약 55초",
@@ -493,7 +493,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "side-bend": {
-      name: "앉아서 옆구리 늘리기",
+      name: "옆구리 늘리기",
       badge: "측면 스트레칭",
       unitLabel: "회",
       estimatedDurationLabel: "약 80초",
@@ -505,7 +505,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "neck-tilt": {
-      name: "좌우 목 기울이기",
+      name: "목 기울이기",
       badge: "목 옆선 완화",
       unitLabel: "회",
       estimatedDurationLabel: "약 65초",
@@ -517,7 +517,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "overhead-reach": {
-      name: "데스크 만세 스트레칭",
+      name: "만세 뻗기",
       badge: "상체 뻗기",
       unitLabel: "회",
       estimatedDurationLabel: "약 65초",
@@ -529,7 +529,7 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "chest-open": {
-      name: "W자 가슴 열기",
+      name: "가슴 열기",
       badge: "굽은 어깨 펴기",
       unitLabel: "회",
       estimatedDurationLabel: "약 50초",
@@ -541,9 +541,9 @@ export const EXERCISE_COPY: Readonly<
       ],
     },
     "punch-bag": {
-      name: "가상 샌드백 펀치",
+      name: "샌드백 펀치",
       badge: "스트레스 해소",
-      featuredTag: "인터랙티브",
+      featuredTag: "체험",
       unitLabel: "타",
       estimatedDurationLabel: "약 40초",
       framingHint: "앉은 채 정면을 보고 양어깨와 주먹만 보이면 됩니다(팔꿈치 불필요)",

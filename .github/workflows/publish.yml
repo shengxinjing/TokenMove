@@ -7,6 +7,7 @@ on:
     paths-ignore:
       - "docs/**"
       - ".github/**"
+  workflow_dispatch:
 
 concurrency:
   group: npm-publish-${{ github.ref }}
@@ -19,18 +20,43 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     # 防止发布提交再次触发死循环
-    if: "!contains(github.event.head_commit.message, '[skip ci]') && !startsWith(github.event.head_commit.message, 'chore(release):')"
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!contains(github.event.head_commit.message, '[skip ci]') &&
+       !startsWith(github.event.head_commit.message, 'chore(release):'))
 
     steps:
+      - name: Validate NPM_TOKEN format
+        env:
+          RAW_NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          node -e '
+            const raw = process.env.RAW_NPM_TOKEN ?? "";
+            const trimmed = raw.trim();
+            if (!trimmed) {
+              console.error("ERROR: secrets.NPM_TOKEN is empty. Set a single-line npm Granular Access Token in GitHub repo Settings -> Secrets and variables -> Actions -> NPM_TOKEN.");
+              process.exit(1);
+            }
+            if (/[\r\n]/.test(trimmed)) {
+              console.error("ERROR: secrets.NPM_TOKEN contains line breaks. Paste only the single-line npm token value (for example npm_...), not multi-line text or .npmrc contents.");
+              process.exit(1);
+            }
+            if (!/^[!-~]+$/.test(trimmed)) {
+              console.error("ERROR: secrets.NPM_TOKEN contains whitespace or non-ASCII characters that are illegal in an HTTP Authorization header.");
+              process.exit(1);
+            }
+            console.log("NPM_TOKEN format check passed.");
+          '
+
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
           cache: npm
 
@@ -44,17 +70,57 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          NEW_VERSION=$(npm version patch --no-git-tag-version)
+          NEXT_VERSION=$(node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const parse = (v) => v.split(".").map((n) => Number.parseInt(n, 10) || 0);
+            const cmp = (a, b) => {
+              const pa = parse(a);
+              const pb = parse(b);
+              for (let i = 0; i < 3; i += 1) {
+                if (pa[i] !== pb[i]) return pa[i] - pb[i];
+              }
+              return 0;
+            };
+            (async () => {
+              let base = pkg.version;
+              try {
+                const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(pkg.name)}`);
+                if (res.ok) {
+                  const meta = await res.json();
+                  const published = Object.keys(meta.versions ?? {}).filter((v) => /^\d+\.\d+\.\d+$/.test(v));
+                  for (const v of published) {
+                    if (cmp(v, base) > 0) base = v;
+                  }
+                }
+              } catch {
+                // Fall back to package.json version if registry lookup fails.
+              }
+              const [maj, min, pat] = parse(base);
+              process.stdout.write(`${maj}.${min}.${pat + 1}`);
+            })();
+          ')
+          NEW_VERSION=$(npm version "$NEXT_VERSION" --no-git-tag-version)
           echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
+          echo "Bumped version to $NEW_VERSION"
 
       - name: Publish to npm
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --ignore-scripts
+          RAW_NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          CLEAN_TOKEN=$(node -e 'process.stdout.write((process.env.RAW_NPM_TOKEN ?? "").trim())')
+          echo "::add-mask::$CLEAN_TOKEN"
+          NODE_AUTH_TOKEN="$CLEAN_TOKEN" npm publish --access public --ignore-scripts
 
       - name: Commit and push version bump
         run: |
           git add package.json package-lock.json
           git commit -m "chore(release): ${{ env.NEW_VERSION }} [skip ci]"
-          git tag "${{ env.NEW_VERSION }}"
+          git fetch origin main
+          if ! git rebase origin/main; then
+            git rebase --abort || true
+            echo "::warning::Published ${{ env.NEW_VERSION }} to npm, but rebasing the version bump commit onto main hit a conflict."
+            exit 0
+          fi
+          git tag -f "${{ env.NEW_VERSION }}"
           git push origin HEAD:main --follow-tags

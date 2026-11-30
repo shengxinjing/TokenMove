@@ -1,7 +1,6 @@
 import { AirShotTracker } from "./air-shot.js";
 import { ChestOpenTracker } from "./chest-open.js";
 import { IronShoulderTracker } from "./iron-shoulder.js";
-import { KamehamehaTracker } from "./kamehameha.js";
 import { NeckTiltTracker } from "./neck-tilt.js";
 import { NeckWriteTracker } from "./neck-write.js";
 import { OverheadReachTracker } from "./overhead-reach.js";
@@ -10,7 +9,6 @@ import { ShoulderShrugTracker } from "./shoulder-shrug.js";
 import { SideBendTracker } from "./side-bend.js";
 import { SquatTracker } from "./squat.js";
 import type { ExerciseId, ExerciseTracker, GuidanceCode } from "./types.js";
-import { UltramanBeamTracker } from "./ultraman-beam.js";
 
 export interface ExerciseDefinition {
   readonly id: ExerciseId;
@@ -31,7 +29,7 @@ export interface ExerciseDefinition {
 export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
   {
     id: "neck-write",
-    name: "下巴写「米」",
+    name: "下巴写米",
     category: "desk",
     badge: "颈椎活络",
     targetReps: 10,
@@ -67,7 +65,7 @@ export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
   },
   {
     id: "side-bend",
-    name: "坐姿侧腰伸展",
+    name: "侧腰伸展",
     category: "desk",
     badge: "侧腰拉伸",
     targetReps: 20,
@@ -85,7 +83,7 @@ export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
   },
   {
     id: "neck-tilt",
-    name: "左右歪头拉伸",
+    name: "歪头拉伸",
     category: "desk",
     badge: "颈侧放松",
     targetReps: 20,
@@ -103,7 +101,7 @@ export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
   },
   {
     id: "overhead-reach",
-    name: "桌面举手伸展",
+    name: "举手伸展",
     category: "desk",
     badge: "上肢伸展",
     targetReps: 20,
@@ -121,7 +119,7 @@ export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
   },
   {
     id: "chest-open",
-    name: "W 字扩胸开肩",
+    name: "扩胸开肩",
     category: "desk",
     badge: "挺胸开肩",
     targetReps: 20,
@@ -211,44 +209,6 @@ export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
       "左右交替连靠或回正再靠均可计数，连靠 20 次激活状态",
     ],
     createTracker: () => new IronShoulderTracker(),
-  },
-  {
-    id: "kamehameha",
-    name: "龟派气功",
-    category: "fun",
-    badge: "中二蓄力",
-    featuredTag: "玩梗",
-    targetReps: 10,
-    unitLabel: "发",
-    estimatedDurationLabel: "约 50 秒",
-    accent: "sky",
-    framingHint: "坐正面向镜头，双肩与双手完整入镜，向一侧收手蓄力",
-    startGuidance: "kamehameha-charge",
-    steps: [
-      "双手合拢收在身体左侧或右侧腰胸旁，保持 0.25 秒凝聚蓝色气弹",
-      "待能量球蓄满后，双手并拢向对侧或正前方猛力推出发射气功波",
-      "再次收手到身侧蓄力连发，共发射 10 发龟派气功",
-    ],
-    createTracker: () => new KamehamehaTracker(),
-  },
-  {
-    id: "ultraman-beam",
-    name: "奥特曼光线",
-    category: "fun",
-    badge: "光之巨人",
-    featuredTag: "玩梗",
-    targetReps: 12,
-    unitLabel: "发",
-    estimatedDurationLabel: "约 45 秒",
-    accent: "mint",
-    framingHint: "坐正面向镜头，双肩、双肘与双手入镜即可，胸前留出比划空间",
-    startGuidance: "ultraman-spread",
-    steps: [
-      "双臂向两侧张开扩胸，为胸前彩色计时器充能（顺便开肩）",
-      "双手在胸前迅速比出经典「十」字交叉手势（一小臂竖直、另一小臂横抵）",
-      "保持十字姿势瞬间发射斯派修姆光线，再次张臂充能连发 12 发",
-    ],
-    createTracker: () => new UltramanBeamTracker(),
   },
 ];
 

@@ -1723,51 +1723,51 @@ function renderExerciseSelector(): void {
         btn.classList.add("is-selected");
       }
 
-      const topRow = document.createElement("div");
-      topRow.className = "exercise-option-top";
-
       const iconBox = document.createElement("span");
       iconBox.className = "exercise-option-icon";
       iconBox.dataset.accent = item.accent;
       iconBox.setAttribute("aria-hidden", "true");
       iconBox.append(createExerciseIconSvg(item.id));
 
-      const indicators = document.createElement("span");
-      indicators.className = "exercise-option-indicators";
+      const body = document.createElement("div");
+      body.className = "exercise-option-body";
 
-      if (loc.featuredTag) {
-        const featuredPill = document.createElement("span");
-        featuredPill.className = "exercise-option-featured";
-        featuredPill.textContent = loc.featuredTag;
-        indicators.append(featuredPill);
-      }
-
-      const activeDot = document.createElement("span");
-      activeDot.className = "exercise-option-dot";
-      activeDot.setAttribute("aria-hidden", "true");
-      indicators.append(activeDot);
-
-      topRow.append(iconBox, indicators);
+      const headRow = document.createElement("div");
+      headRow.className = "exercise-option-head";
 
       const title = document.createElement("span");
       title.className = "exercise-option-title";
       title.textContent = loc.name;
 
-      const bottomRow = document.createElement("div");
-      bottomRow.className = "exercise-option-bottom";
+      const activeDot = document.createElement("span");
+      activeDot.className = "exercise-option-dot";
+      activeDot.setAttribute("aria-hidden", "true");
+
+      headRow.append(title, activeDot);
+
+      const subRow = document.createElement("div");
+      subRow.className = "exercise-option-sub";
 
       const badge = document.createElement("span");
       badge.className = "exercise-option-badge";
       badge.textContent = loc.badge;
+      subRow.append(badge);
+
+      if (loc.featuredTag) {
+        const featuredPill = document.createElement("span");
+        featuredPill.className = "exercise-option-featured";
+        featuredPill.textContent = loc.featuredTag;
+        subRow.append(featuredPill);
+      }
 
       const meta = document.createElement("span");
       meta.className = "exercise-option-meta";
       const compactDuration = loc.estimatedDurationLabel.replace(/^(?:约|約|약|~)\s*/, "");
       meta.textContent = `${item.targetReps} ${loc.unitLabel} · ${compactDuration}`;
 
-      bottomRow.append(badge, meta);
+      body.append(headRow, subRow, meta);
 
-      btn.append(topRow, title, bottomRow);
+      btn.append(iconBox, body);
 
       btn.disabled = snoozeInFlight || viewState === "preparing";
 
