@@ -15,6 +15,7 @@ concurrency:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   publish:
@@ -26,28 +27,6 @@ jobs:
        !startsWith(github.event.head_commit.message, 'chore(release):'))
 
     steps:
-      - name: Validate NPM_TOKEN format
-        env:
-          RAW_NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          node -e '
-            const raw = process.env.RAW_NPM_TOKEN ?? "";
-            const trimmed = raw.trim();
-            if (!trimmed) {
-              console.error("ERROR: secrets.NPM_TOKEN is empty. Set a single-line npm Granular Access Token in GitHub repo Settings -> Secrets and variables -> Actions -> NPM_TOKEN.");
-              process.exit(1);
-            }
-            if (/[\r\n]/.test(trimmed)) {
-              console.error("ERROR: secrets.NPM_TOKEN contains line breaks. Paste only the single-line npm token value (for example npm_...), not multi-line text or .npmrc contents.");
-              process.exit(1);
-            }
-            if (!/^[!-~]+$/.test(trimmed)) {
-              console.error("ERROR: secrets.NPM_TOKEN contains whitespace or non-ASCII characters that are illegal in an HTTP Authorization header.");
-              process.exit(1);
-            }
-            console.log("NPM_TOKEN format check passed.");
-          '
-
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -56,9 +35,22 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-          cache: npm
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Verify npm CLI version for Trusted Publishing
+        run: |
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const version = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim();
+            const [maj, min, pat] = version.split(".").map((n) => Number.parseInt(n, 10) || 0);
+            console.log(`Using npm ${version}`);
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            if (!ok) {
+              console.error(`ERROR: npm Trusted Publishing requires npm >= 11.5.1, found ${version}.`);
+              process.exit(1);
+            }
+          '
 
       - name: Install dependencies
         run: npm ci
@@ -104,13 +96,8 @@ jobs:
           echo "NEW_VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
           echo "Bumped version to $NEW_VERSION"
 
-      - name: Publish to npm
-        env:
-          RAW_NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          CLEAN_TOKEN=$(node -e 'process.stdout.write((process.env.RAW_NPM_TOKEN ?? "").trim())')
-          echo "::add-mask::$CLEAN_TOKEN"
-          NODE_AUTH_TOKEN="$CLEAN_TOKEN" npm publish --access public --ignore-scripts
+      - name: Publish to npm via Trusted Publishing (OIDC)
+        run: npm publish --access public --ignore-scripts
 
       - name: Commit and push version bump
         run: |
