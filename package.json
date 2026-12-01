@@ -1,6 +1,6 @@
 {
   "name": "tokenmove",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "type": "module",
   "description": "Burn tokens, move your body. Non-blocking developer movement reminders powered by AI token usage or active-time intervals, with 100% local MediaPipe Pose verification.",
   "author": "shengxinjing",
