@@ -2613,7 +2613,7 @@ function drawExerciseTargetZones(
 
     const baselineMidY = exercise.metrics.baselineMidY ?? shoulderMid.y;
     const upTargetNormY =
-      exercise.metrics.upTargetY ?? baselineMidY - 0.085 * scale;
+      exercise.metrics.upTargetY ?? baselineMidY - 0.075 * scale;
     const baseY = clamp(projectY(baselineMidY), 76, height - 76);
     const rawUpY = projectY(upTargetNormY);
     const minUpGap = isCompact ? 14 : 18;

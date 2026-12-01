@@ -463,6 +463,239 @@ test("IronShoulderTracker supports unmirrored rear camera and angled/back-turned
   assert.equal(rep.reps, 1);
 });
 
+function ironShoulderScreenFrame(
+  timestampMs: number,
+  screenLeft: { x: number; y: number },
+  screenRight: { x: number; y: number },
+  options: { aspectRatio?: number; mirrored?: boolean } = {},
+) {
+  const aspectRatio = options.aspectRatio ?? 1.385;
+  const mirrored = options.mirrored ?? true;
+  const toRawX = (screenX: number) => (mirrored ? 1 - screenX : screenX);
+  const overrides: LandmarkOverrides = {
+    [POSE_INDEX.LEFT_SHOULDER]: {
+      x: toRawX(mirrored ? screenRight.x : screenLeft.x),
+      y: mirrored ? screenRight.y : screenLeft.y,
+      visibility: 0.99,
+    },
+    [POSE_INDEX.RIGHT_SHOULDER]: {
+      x: toRawX(mirrored ? screenLeft.x : screenRight.x),
+      y: mirrored ? screenLeft.y : screenRight.y,
+      visibility: 0.99,
+    },
+  };
+  return {
+    ...makePoseFrame(timestampMs, overrides, { aspectRatio }),
+    mirrored,
+  };
+}
+
+test("IronShoulderTracker re-anchors after standing up / stepping back and counts diagonal up-right + down-right reps across stance drift", () => {
+  const tracker = new IronShoulderTracker();
+  let t = 0;
+
+  // 1. Calibrate while seated close to the laptop camera (large shoulder span, lower Y, shifted right).
+  for (let i = 0; i < 6; i += 1) {
+    t += 80;
+    tracker.update(
+      ironShoulderScreenFrame(t, { x: 0.41, y: 0.78 }, { x: 0.83, y: 0.80 }),
+    );
+  }
+
+  // 2. Stand up and step back to a smaller standing silhouette further left and higher in frame.
+  let lastStandOut = tracker.update(
+    ironShoulderScreenFrame(t + 80, { x: 0.25, y: 0.598 }, { x: 0.524, y: 0.607 }),
+  );
+  t += 80;
+  for (let i = 0; i < 6; i += 1) {
+    t += 80;
+    lastStandOut = tracker.update(
+      ironShoulderScreenFrame(t, { x: 0.25, y: 0.598 }, { x: 0.524, y: 0.607 }),
+    );
+  }
+  assert.equal(lastStandOut.phase, "ready");
+  assert.equal(lastStandOut.metrics.wrongSide, 0);
+  assert.ok(
+    (lastStandOut.metrics.baselineMidY ?? 1) < 0.65,
+    "expected baselineMidY to auto re-anchor to standing shoulder height",
+  );
+
+  // 3. Perform 3 authentic 2-beat diagonal Iron Shoulder reps (UP-RIGHT pop -> retract -> DOWN-RIGHT slam)
+  // while the user's standing rest position naturally drifts right by +0.035 per rep.
+  for (let repIdx = 0; repIdx < 3; repIdx += 1) {
+    const driftX = repIdx * 0.035;
+    const restLeft = { x: 0.25 + driftX, y: 0.598 };
+    const restRight = { x: 0.524 + driftX, y: 0.607 };
+
+    // Beat 1: Diagonal UP-RIGHT shoulder pop (must enter strike-right, NOT fire rep prematurely).
+    let beat1Out = lastStandOut;
+    for (let i = 0; i < 3; i += 1) {
+      t += 60;
+      beat1Out = tracker.update(
+        ironShoulderScreenFrame(
+          t,
+          { x: restLeft.x + 0.18, y: 0.601 },
+          { x: restRight.x + 0.175, y: 0.572 },
+        ),
+      );
+      assert.equal(beat1Out.repCompleted, false);
+    }
+    assert.equal(beat1Out.phase, "strike-right");
+
+    // Retract back toward center between Beat 1 and Beat 2 (must stay armed, NOT misfire!).
+    for (let i = 0; i < 3; i += 1) {
+      t += 60;
+      const retractOut = tracker.update(
+        ironShoulderScreenFrame(
+          t,
+          { x: restLeft.x + 0.03, y: 0.596 },
+          { x: restRight.x + 0.03, y: 0.599 },
+        ),
+      );
+      assert.equal(retractOut.repCompleted, false);
+      assert.equal(retractOut.phase, "strike-right");
+    }
+
+    // Beat 2: Decisive DOWN-RIGHT Iron Shoulder slam -> +1 rep!
+    let completed = false;
+    let finalOut = beat1Out;
+    for (let i = 0; i < 3; i += 1) {
+      t += 60;
+      finalOut = tracker.update(
+        ironShoulderScreenFrame(
+          t,
+          { x: restLeft.x + 0.22, y: 0.672 },
+          { x: restRight.x + 0.21, y: 0.713 },
+        ),
+      );
+      if (finalOut.repCompleted) {
+        completed = true;
+        break;
+      }
+    }
+    assert.equal(completed, true, `rep ${repIdx + 1} should complete on Beat 2`);
+    assert.equal(finalOut.reps, repIdx + 1);
+    assert.equal(finalOut.metrics.combo, repIdx + 1);
+
+    // Return to new drifted standing valley for next rep.
+    const nextDrift = (repIdx + 1) * 0.035;
+    for (let i = 0; i < 4; i += 1) {
+      t += 60;
+      const settle = tracker.update(
+        ironShoulderScreenFrame(
+          t,
+          { x: 0.25 + nextDrift, y: 0.598 },
+          { x: 0.524 + nextDrift, y: 0.607 },
+        ),
+      );
+      assert.equal(settle.repCompleted, false);
+      assert.equal(settle.metrics.wrongSide, 0);
+    }
+  }
+});
+
+test("IronShoulderTracker re-anchors on same-distance stand-up and still blocks crouch, horizontal sway, and leftward 2-beat thrusts", () => {
+  // 1. Same-distance stand-up (height-only shift without scale change) re-anchors and counts a rep.
+  const standTracker = new IronShoulderTracker();
+  let t = 0;
+  for (let i = 0; i < 6; i += 1) {
+    t += 80;
+    standTracker.update(
+      ironShoulderScreenFrame(t, { x: 0.356, y: 0.75 }, { x: 0.644, y: 0.75 }),
+    );
+  }
+  let standing = standTracker.update(
+    ironShoulderScreenFrame(t + 80, { x: 0.356, y: 0.55 }, { x: 0.644, y: 0.55 }),
+  );
+  t += 80;
+  for (let i = 0; i < 8; i += 1) {
+    t += 80;
+    standing = standTracker.update(
+      ironShoulderScreenFrame(t, { x: 0.356, y: 0.55 }, { x: 0.644, y: 0.55 }),
+    );
+  }
+  assert.equal(standing.phase, "ready");
+  assert.ok((standing.metrics.baselineMidY ?? 1) < 0.6);
+
+  for (let i = 0; i < 3; i += 1) {
+    t += 60;
+    standTracker.update(
+      ironShoulderScreenFrame(t, { x: 0.45, y: 0.55 }, { x: 0.74, y: 0.515 }),
+    );
+  }
+  for (let i = 0; i < 3; i += 1) {
+    t += 60;
+    standTracker.update(
+      ironShoulderScreenFrame(t, { x: 0.356, y: 0.55 }, { x: 0.644, y: 0.55 }),
+    );
+  }
+  let standRep = false;
+  for (let i = 0; i < 3; i += 1) {
+    t += 60;
+    if (
+      standTracker.update(
+        ironShoulderScreenFrame(t, { x: 0.47, y: 0.59 }, { x: 0.76, y: 0.63 }),
+      ).repCompleted
+    ) {
+      standRep = true;
+    }
+  }
+  assert.equal(standRep, true);
+
+  // 2. Anti-cheat: level crouch + stand back up + lean right must score 0.
+  const cheatTracker = new IronShoulderTracker();
+  t = 0;
+  for (let i = 0; i < 6; i += 1) {
+    t += 80;
+    cheatTracker.update(
+      ironShoulderScreenFrame(t, { x: 0.356, y: 0.55 }, { x: 0.644, y: 0.55 }),
+    );
+  }
+  for (let c = 0; c < 3; c += 1) {
+    for (let i = 0; i < 3; i += 1) {
+      t += 60;
+      const out = cheatTracker.update(
+        ironShoulderScreenFrame(t, { x: 0.356, y: 0.63 }, { x: 0.644, y: 0.63 }),
+      );
+      assert.equal(out.reps, 0);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      t += 60;
+      const out = cheatTracker.update(
+        ironShoulderScreenFrame(t, { x: 0.356, y: 0.55 }, { x: 0.644, y: 0.55 }),
+      );
+      assert.equal(out.reps, 0);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      t += 60;
+      const out = cheatTracker.update(
+        ironShoulderScreenFrame(t, { x: 0.47, y: 0.55 }, { x: 0.76, y: 0.57 }),
+      );
+      assert.equal(out.reps, 0);
+    }
+  }
+
+  // 3. Anti-cheat: pure horizontal sway and reversed leftward 2-beat thrusts must score 0.
+  for (let c = 0; c < 3; c += 1) {
+    for (let i = 0; i < 3; i += 1) {
+      t += 60;
+      const leftUp = cheatTracker.update(
+        ironShoulderScreenFrame(t, { x: 0.20, y: 0.515 }, { x: 0.48, y: 0.55 }),
+      );
+      assert.equal(leftUp.reps, 0);
+      assert.equal(leftUp.guidance, "iron-shoulder-wrong-side");
+    }
+    for (let i = 0; i < 3; i += 1) {
+      t += 60;
+      const leftDown = cheatTracker.update(
+        ironShoulderScreenFrame(t, { x: 0.18, y: 0.63 }, { x: 0.46, y: 0.59 }),
+      );
+      assert.equal(leftDown.reps, 0);
+      assert.equal(leftDown.guidance, "iron-shoulder-wrong-side");
+    }
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 3. Kamehameha ("龟派气功")
 // ---------------------------------------------------------------------------
