@@ -58,6 +58,7 @@ import {
   closeCachedPoseLandmarker,
   detectPoseForVideo,
   getPoseLandmarker,
+  getStudioRuntimeMode,
   isPoseLandmarkerReady,
   preloadPoseLandmarker,
 } from "./pose.js";
@@ -153,8 +154,15 @@ const daemonStatusBadgeEl = mustGetElement<HTMLSpanElement>("daemon-status-badge
 const modeBadgeEl = mustGetElement<HTMLSpanElement>("mode-badge");
 const bgmToggleBtnEl = optionalGetElement<HTMLButtonElement>("bgm-toggle-btn");
 const voiceToggleBtnEl = optionalGetElement<HTMLButtonElement>("voice-toggle-btn");
+const mobileGameSwitchBtnEl = optionalGetElement<HTMLButtonElement>("mobile-game-switch-btn");
+const exercisePanelEl = optionalGetElement<HTMLElement>("exercise-panel");
 const exerciseListEl = mustGetElement<HTMLDivElement>("exercise-list");
 const exerciseSelectorHintEl = optionalGetElement<HTMLSpanElement>("exercise-selector-hint");
+const exerciseModalBackdropEl = optionalGetElement<HTMLDivElement>("exercise-modal");
+const exerciseModalCardEl = optionalGetElement<HTMLDivElement>("exercise-modal-card");
+const exerciseModalCloseBtnEl = optionalGetElement<HTMLButtonElement>("exercise-modal-close");
+const exerciseModalHintEl = optionalGetElement<HTMLSpanElement>("exercise-modal-hint");
+const exerciseModalBodyEl = optionalGetElement<HTMLDivElement>("exercise-modal-body");
 const exerciseStepsEl = mustGetElement<HTMLOListElement>("exercise-steps");
 const framingHintEl = mustGetElement<HTMLParagraphElement>("framing-hint");
 const repCountEl = mustGetElement<HTMLSpanElement>("rep-count");
@@ -178,10 +186,10 @@ const intervalMinutesInputEl = optionalGetElement<HTMLInputElement>("interval-mi
 const saveScheduleBtnEl = optionalGetElement<HTMLButtonElement>("save-schedule-btn");
 const scheduleFeedbackEl = optionalGetElement<HTMLParagraphElement>("schedule-feedback");
 
+const studioRuntimeMode = getStudioRuntimeMode();
 const isStaticRuntime =
-  document
-    .querySelector('meta[name="tokenmove-runtime"]')
-    ?.getAttribute("content") === "static";
+  studioRuntimeMode === "static" || studioRuntimeMode === "bilibili-toy";
+const showStaticHomeLink = studioRuntimeMode === "static";
 const searchParams = new URLSearchParams(window.location.search);
 const rawBreakId = searchParams.get("breakId");
 const urlBreakId: string | null =
@@ -273,6 +281,8 @@ let preloadProgress: PosePreloadProgress = {
 };
 let preloadSeq = 0;
 let pendingIdleNotice: string | undefined;
+let exerciseModalOpen = false;
+let lastExerciseModalFocusEl: HTMLElement | null = null;
 
 function isTriggerMode(value: unknown): value is TriggerMode {
   return value === "token" || value === "interval" || value === "hybrid";
@@ -1325,14 +1335,12 @@ function applyLocaleToUi(locale: Locale): void {
   updateCameraFlipButton();
   renderAudioToggleButtons();
   renderExerciseSelector();
+  syncExerciseSelectorHint();
 
   const def = getExerciseDefinition(selectedExerciseId);
   renderExerciseGuide(def);
 
   if (viewState === "active") {
-    if (exerciseSelectorHintEl) {
-      exerciseSelectorHintEl.textContent = t("selector.switchDuring");
-    }
     if (lastSessionSnapshot) {
       updateCounters(
         lastSessionSnapshot.reps,
@@ -1493,7 +1501,7 @@ function init(): void {
   applyDomTranslations(document, initialLocale);
 
   if (staticHomeLinkEl) {
-    staticHomeLinkEl.hidden = !isStaticRuntime;
+    staticHomeLinkEl.hidden = !showStaticHomeLink;
   }
   updateModeBadge();
   updateDaemonStatusBadge();
@@ -1505,6 +1513,7 @@ function init(): void {
 
   debugPanelEl.hidden = !debugEnabled;
   initAuthorModal();
+  initExerciseModal();
   renderAudioToggleButtons();
   renderExerciseSelector();
   renderExerciseDetails(getExerciseDefinition(selectedExerciseId));
@@ -1591,6 +1600,7 @@ function init(): void {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      closeExerciseModal({ restoreFocus: false });
       releaseWakeLock();
       if (viewState === "preparing" || viewState === "active") {
         pauseForVisibilityLoss();
@@ -1909,10 +1919,12 @@ function renderExerciseSelector(): void {
           return;
         }
         if (item.id === selectedExerciseId) {
+          closeExerciseModal({ restoreFocus: false });
           return;
         }
         if (viewState === "active") {
           switchActiveExercise(item);
+          closeExerciseModal({ restoreFocus: false });
           return;
         }
         selectedExerciseId = item.id;
@@ -1920,6 +1932,7 @@ function renderExerciseSelector(): void {
         renderExerciseSelector();
         renderExerciseDetails(item);
         setViewState("idle");
+        closeExerciseModal({ restoreFocus: false });
         if (audioCoach.isVoiceEnabled()) {
           void audioCoach.prefetchExerciseAudio(item.id, item.targetReps);
         }
@@ -1998,6 +2011,128 @@ function renderExerciseDetails(def: ExerciseDefinition): void {
   updateCounters(0, def.targetReps, 0, t("phase.notStarted"));
 }
 
+function syncExerciseSelectorHint(): void {
+  const text =
+    viewState === "preparing"
+      ? t("selector.loading")
+      : viewState === "active"
+        ? t("selector.switchDuring")
+        : t("selector.switchAnytime");
+  const isLive = viewState === "active";
+  if (exerciseSelectorHintEl) {
+    exerciseSelectorHintEl.textContent = text;
+    exerciseSelectorHintEl.classList.toggle("is-live", isLive);
+  }
+  if (exerciseModalHintEl) {
+    exerciseModalHintEl.textContent = text;
+    exerciseModalHintEl.classList.toggle("is-live", isLive);
+  }
+}
+
+function openExerciseModal(): void {
+  if (
+    exerciseModalOpen ||
+    snoozeInFlight ||
+    viewState === "preparing" ||
+    !exerciseModalBackdropEl ||
+    !exerciseModalBodyEl
+  ) {
+    return;
+  }
+  lastExerciseModalFocusEl =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : mobileGameSwitchBtnEl;
+  exerciseModalOpen = true;
+  exerciseModalBodyEl.append(exerciseListEl);
+  syncExerciseSelectorHint();
+  exerciseModalBackdropEl.hidden = false;
+  mobileGameSwitchBtnEl?.setAttribute("aria-expanded", "true");
+  document.body.classList.add("is-modal-open");
+  exerciseModalBodyEl.scrollTop = 0;
+  exerciseModalCloseBtnEl?.focus();
+}
+
+function closeExerciseModal(options?: { restoreFocus?: boolean }): void {
+  if (!exerciseModalOpen) {
+    return;
+  }
+  exerciseModalOpen = false;
+  if (exercisePanelEl && exerciseListEl.parentElement !== exercisePanelEl) {
+    exercisePanelEl.append(exerciseListEl);
+  }
+  if (exerciseModalBackdropEl) {
+    exerciseModalBackdropEl.hidden = true;
+  }
+  mobileGameSwitchBtnEl?.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("is-modal-open");
+  if (options?.restoreFocus !== false) {
+    if (
+      lastExerciseModalFocusEl &&
+      lastExerciseModalFocusEl.isConnected &&
+      typeof lastExerciseModalFocusEl.focus === "function"
+    ) {
+      lastExerciseModalFocusEl.focus();
+    } else {
+      mobileGameSwitchBtnEl?.focus();
+    }
+  }
+  lastExerciseModalFocusEl = null;
+}
+
+function initExerciseModal(): void {
+  if (!mobileGameSwitchBtnEl || !exerciseModalBackdropEl || !exerciseModalCardEl) {
+    return;
+  }
+
+  mobileGameSwitchBtnEl.addEventListener("click", () => {
+    if (exerciseModalOpen) {
+      closeExerciseModal();
+    } else {
+      openExerciseModal();
+    }
+  });
+
+  exerciseModalCloseBtnEl?.addEventListener("click", () => {
+    closeExerciseModal();
+  });
+
+  exerciseModalBackdropEl.addEventListener("click", (event) => {
+    if (event.target === exerciseModalBackdropEl) {
+      closeExerciseModal();
+    }
+  });
+
+  exerciseModalCardEl.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && exerciseModalOpen) {
+      event.preventDefault();
+      closeExerciseModal();
+    }
+  });
+
+  if (typeof window.matchMedia === "function") {
+    const desktopMq = window.matchMedia("(min-width: 901px)");
+    const handleDesktopChange = (matches: boolean) => {
+      if (matches && exerciseModalOpen) {
+        closeExerciseModal({ restoreFocus: false });
+      }
+    };
+    if (typeof desktopMq.addEventListener === "function") {
+      desktopMq.addEventListener("change", (ev) => {
+        handleDesktopChange(ev.matches);
+      });
+    } else if (typeof desktopMq.addListener === "function") {
+      desktopMq.addListener((ev) => {
+        handleDesktopChange(ev.matches);
+      });
+    }
+  }
+}
+
 function updateSelectorDisabled(disabled: boolean): void {
   const buttons = exerciseListEl.querySelectorAll<HTMLButtonElement>(".exercise-option");
   for (let i = 0; i < buttons.length; i += 1) {
@@ -2005,6 +2140,12 @@ function updateSelectorDisabled(disabled: boolean): void {
     if (btn) {
       btn.disabled = disabled;
     }
+  }
+  if (mobileGameSwitchBtnEl) {
+    mobileGameSwitchBtnEl.disabled = disabled;
+  }
+  if (disabled && exerciseModalOpen) {
+    closeExerciseModal({ restoreFocus: false });
   }
 }
 
@@ -2041,15 +2182,7 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
   const busy = nextState === "preparing" || nextState === "active";
 
   updateSelectorDisabled(nextState === "preparing" || snoozeInFlight);
-  if (exerciseSelectorHintEl) {
-    exerciseSelectorHintEl.textContent =
-      nextState === "preparing"
-        ? t("selector.loading")
-        : nextState === "active"
-          ? t("selector.switchDuring")
-          : t("selector.switchAnytime");
-    exerciseSelectorHintEl.classList.toggle("is-live", nextState === "active");
-  }
+  syncExerciseSelectorHint();
   startBtnEl.hidden = busy;
   startBtnEl.disabled = snoozeInFlight || busy;
   snoozeBtnEl.disabled = snoozeInFlight;

@@ -208,6 +208,9 @@ test("exportStaticStudio writes self-contained static bundle and Cloudflare _hea
   );
   assert.match(html, /href="\.\/manifest\.webmanifest"/);
   assert.match(html, /href="\.\/logo\.svg"/);
+  assert.match(html, /href="\.\/favicon\.png"/);
+  assert.match(html, /id="mobile-game-switch-btn"/);
+  assert.match(html, /id="exercise-modal"/);
   assert.match(html, /href="\.\/styles\.css"/);
   assert.match(html, /src="\.\/app\/main\.js"/);
   assert.match(html, /src="\.\/images\/author-douyin-qr\.png"/);
@@ -243,7 +246,10 @@ test("exportStaticStudio writes self-contained static bundle and Cloudflare _hea
   assert.equal(modelStat.size, 5777746);
 
   await fs.access(path.join(outDir, "styles.css"));
-  await fs.access(path.join(outDir, "logo.svg"));
+  const exportedLogo = await fs.readFile(path.join(outDir, "logo.svg"), "utf8");
+  assert.match(exportedLogo, /TokenMove Jige Icon/);
+  const faviconStat = await fs.stat(path.join(outDir, "favicon.png"));
+  assert.ok(faviconStat.size > 10_000);
 
   // All bundled MP3 voice clips across zh, en, ja, ko
   for (const locale of VOICE_CLIP_LOCALES) {

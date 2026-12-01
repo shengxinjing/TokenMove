@@ -1,0 +1,115 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TokenMove Jige Icon">
+  <defs>
+    <linearGradient id="iconBg" x1="48" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2FCF6" />
+      <stop offset="55%" stop-color="#D7F7E7" />
+      <stop offset="100%" stop-color="#B9EED8" />
+    </linearGradient>
+    <radialGradient id="iconGlow" cx="240" cy="230" r="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88" />
+      <stop offset="70%" stop-color="#FFFFFF" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="faceGrad" cx="216" cy="218" r="126" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF799" />
+      <stop offset="65%" stop-color="#FDE047" />
+      <stop offset="100%" stop-color="#FACC15" />
+    </radialGradient>
+    <linearGradient id="hairGrad" x1="120" y1="120" x2="340" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CBD5E1" />
+      <stop offset="52%" stop-color="#94A3B8" />
+      <stop offset="100%" stop-color="#64748B" />
+    </linearGradient>
+    <linearGradient id="combGrad" x1="210" y1="68" x2="264" y2="148" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF785A" />
+      <stop offset="100%" stop-color="#EE442B" />
+    </linearGradient>
+    <radialGradient id="ballGrad" cx="378" cy="360" r="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDBA74" />
+      <stop offset="48%" stop-color="#F97316" />
+      <stop offset="100%" stop-color="#C2410C" />
+    </radialGradient>
+    <clipPath id="iconClip">
+      <rect x="20" y="20" width="472" height="472" rx="114" />
+    </clipPath>
+    <clipPath id="ballClip">
+      <circle cx="394" cy="384" r="66" />
+    </clipPath>
+  </defs>
+
+  <!-- Base rounded badge -->
+  <g clip-path="url(#iconClip)">
+    <rect x="20" y="20" width="472" height="472" fill="url(#iconBg)" />
+    <rect x="20" y="20" width="472" height="472" fill="url(#iconGlow)" />
+
+    <!-- Subtle diagonal pastel accent stripes -->
+    <path d="M-20 340 L170 530 L122 530 L-20 388 Z" fill="#BAE6FD" opacity="0.55" />
+    <path d="M-20 282 L228 530 L194 530 L-20 316 Z" fill="#E0E7FF" opacity="0.55" />
+
+    <!-- Floating sparkles -->
+    <path d="M92 104 L100 84 L108 104 L128 112 L108 120 L100 140 L92 120 L72 112 Z" fill="#FBBF24" stroke="#1E3F36" stroke-width="8" stroke-linejoin="round" />
+    <circle cx="416" cy="112" r="14" fill="#38BDF8" stroke="#1E3F36" stroke-width="8" />
+    <circle cx="436" cy="240" r="9" fill="#FF7552" stroke="#1E3F36" stroke-width="6" />
+
+    <!-- Iconic black turtleneck and white suspender outfit -->
+    <path d="M84 504 C88 410 132 364 196 356 L276 356 C338 364 382 410 386 504 Z" fill="#1E293B" stroke="#1E3F36" stroke-width="18" stroke-linejoin="round" />
+    <!-- Neck -->
+    <rect x="200" y="324" width="72" height="58" rx="18" fill="#1E293B" stroke="#1E3F36" stroke-width="18" />
+    <!-- Silver chain necklace -->
+    <path d="M204 378 C220 406 252 406 268 378" stroke="#CBD5E1" stroke-width="11" stroke-linecap="round" />
+    <!-- White suspender straps -->
+    <path d="M168 364 L182 504 L148 504 L138 372 Z" fill="#FFFFFF" stroke="#1E3F36" stroke-width="13" stroke-linejoin="round" />
+    <path d="M304 364 L290 504 L324 504 L334 372 Z" fill="#FFFFFF" stroke="#1E3F36" stroke-width="13" stroke-linejoin="round" />
+    <!-- Grey pants waistline -->
+    <rect x="134" y="454" width="204" height="58" rx="22" fill="#94A3B8" stroke="#1E3F36" stroke-width="16" />
+    <!-- Suspender buttons -->
+    <circle cx="164" cy="472" r="9" fill="#FEF08A" stroke="#1E3F36" stroke-width="7" />
+    <circle cx="308" cy="472" r="9" fill="#FEF08A" stroke="#1E3F36" stroke-width="7" />
+
+    <!-- Red comb on crown -->
+    <path d="M196 146 C188 112 204 92 222 104 C228 74 260 66 274 96 C294 94 302 120 284 146 Z" fill="url(#combGrad)" stroke="#1E3F36" stroke-width="17" stroke-linejoin="round" />
+    <path d="M238 96 C244 86 256 88 260 100" stroke="#FFB4A2" stroke-width="7" stroke-linecap="round" />
+
+    <!-- Yellow chick head -->
+    <circle cx="236" cy="244" r="106" fill="url(#faceGrad)" stroke="#1E3F36" stroke-width="18" />
+
+    <!-- Iconic silver-grey middle-part hair -->
+    <path d="M236 140 C176 136 116 172 114 236 C114 252 128 258 142 250 C166 234 214 210 236 176 Z" fill="url(#hairGrad)" stroke="#1E3F36" stroke-width="17" stroke-linejoin="round" />
+    <path d="M236 140 C296 136 356 172 358 236 C358 252 344 258 330 250 C306 234 258 210 236 176 Z" fill="url(#hairGrad)" stroke="#1E3F36" stroke-width="17" stroke-linejoin="round" />
+    <!-- Hair sheen highlights -->
+    <path d="M148 194 C164 172 188 160 212 158" stroke="#E2E8F0" stroke-width="10" stroke-linecap="round" />
+    <path d="M324 194 C308 172 284 160 260 158" stroke="#E2E8F0" stroke-width="10" stroke-linecap="round" />
+
+    <!-- Determined playful eyebrows -->
+    <path d="M174 226 L212 238" stroke="#1E3F36" stroke-width="12" stroke-linecap="round" />
+    <path d="M298 226 L260 238" stroke="#1E3F36" stroke-width="12" stroke-linecap="round" />
+
+    <!-- Expressive eyes -->
+    <circle cx="196" cy="256" r="15" fill="#1E3F36" />
+    <circle cx="276" cy="256" r="15" fill="#1E3F36" />
+    <circle cx="201" cy="250" r="5.5" fill="#FFFFFF" />
+    <circle cx="281" cy="250" r="5.5" fill="#FFFFFF" />
+
+    <!-- Rosy cheeks -->
+    <ellipse cx="164" cy="284" rx="22" ry="12" fill="#FF8FA3" opacity="0.88" />
+    <ellipse cx="308" cy="284" rx="22" ry="12" fill="#FF8FA3" opacity="0.88" />
+
+    <!-- Orange chick beak -->
+    <path d="M210 278 Q236 256 262 278 Q236 310 210 278 Z" fill="#FB923C" stroke="#1E3F36" stroke-width="8" stroke-linejoin="round" />
+    <path d="M224 278 Q236 285 248 278" stroke="#C2410C" stroke-width="4" stroke-linecap="round" />
+
+    <!-- Bouncing basketball in bottom-right -->
+    <circle cx="394" cy="384" r="66" fill="url(#ballGrad)" stroke="#1E3F36" stroke-width="16" />
+    <g clip-path="url(#ballClip)">
+      <path d="M326 384 H462" stroke="#1E3F36" stroke-width="9.5" />
+      <path d="M394 316 V452" stroke="#1E3F36" stroke-width="9.5" />
+      <path d="M350 326 C378 358 378 410 350 442" stroke="#1E3F36" stroke-width="9.5" fill="none" />
+      <path d="M438 326 C410 358 410 410 438 442" stroke="#1E3F36" stroke-width="9.5" fill="none" />
+      <path d="M356 350 C366 336 382 330 396 332" stroke="#FFF7ED" stroke-width="9" stroke-linecap="round" opacity="0.85" />
+    </g>
+    <circle cx="394" cy="384" r="66" stroke="#1E3F36" stroke-width="16" fill="none" />
+  </g>
+
+  <!-- Outer dark-pine toy frame -->
+  <rect x="20" y="20" width="472" height="472" rx="114" stroke="#1E3F36" stroke-width="20" />
+</svg>

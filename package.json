@@ -48,6 +48,8 @@
     "clean": "node -e \"import('node:fs').then((fs) => fs.rmSync('dist', { recursive: true, force: true }))\"",
     "build": "tsc -p tsconfig.build.json && node -e \"import('node:fs').then((fs) => { try { fs.chmodSync('dist/src/cli.js', 0o755); } catch {} })\"",
     "build:web": "npm run build && node scripts/export-static-studio.mjs",
+    "build:bilibili": "npm run build && node scripts/export-bilibili-toy.mjs",
+    "build:all": "npm run build:bilibili && npm run build:web",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
     "prepublishOnly": "npm run clean && npm run typecheck && npm test",

@@ -122,6 +122,19 @@ test("studio server serves offline assets, CSP, same-origin completion, and reje
   assert.equal(manifestJson.start_url, "./");
   assert.equal(manifestJson.scope, "./");
 
+  // Jige web icon (SVG + PNG favicon)
+  const logoRes = await fetch(`${baseUrl}/logo.svg`);
+  assert.equal(logoRes.status, 200);
+  assert.match(logoRes.headers.get("content-type") ?? "", /image\/svg\+xml/);
+  assert.match(await logoRes.text(), /TokenMove Jige Icon/);
+
+  const faviconRes = await fetch(`${baseUrl}/favicon.png`);
+  assert.equal(faviconRes.status, 200);
+  assert.equal(faviconRes.headers.get("content-type"), "image/png");
+  const faviconBytes = new Uint8Array(await faviconRes.arrayBuffer());
+  assert.ok(faviconBytes.byteLength > 10_000);
+  assert.deepEqual(Array.from(faviconBytes.slice(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
+
   // Model binary
   const modelRes = await fetch(`${baseUrl}/models/pose_landmarker_lite.task`);
   assert.equal(modelRes.status, 200);

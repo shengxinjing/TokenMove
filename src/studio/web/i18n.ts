@@ -230,8 +230,13 @@ export const UI_COPY = {
     "topbar.voiceOff": "语音 关",
     "topbar.voiceTitle": "开关语音动作提示与每 5 次加油鼓励",
     "topbar.offline": "100% 本地离线",
+    "topbar.switchGame": "切换游戏",
+    "topbar.switchGameTitle": "打开动作列表切换游戏",
     "topbar.author": "关于作者",
     "topbar.authorTitle": "关于作者 · 花果山大圣",
+
+    "exerciseModal.title": "切换游戏",
+    "exerciseModal.closeAria": "关闭切换游戏弹窗",
 
     "panel.exercises": "选择动作",
     "panel.progress": "实时进度",
@@ -424,8 +429,13 @@ export const UI_COPY = {
     "topbar.voiceOff": "Voice Off",
     "topbar.voiceTitle": "Toggle voice coaching and every-5-reps cheers",
     "topbar.offline": "100% Local Offline",
+    "topbar.switchGame": "Switch Game",
+    "topbar.switchGameTitle": "Open exercise picker to switch games",
     "topbar.author": "Author",
     "topbar.authorTitle": "About · Dasheng (@shengxinjing)",
+
+    "exerciseModal.title": "Switch Game",
+    "exerciseModal.closeAria": "Close game switcher",
 
     "panel.exercises": "Choose Exercise",
     "panel.progress": "Live Progress",
@@ -636,8 +646,13 @@ export const UI_COPY = {
     "topbar.voiceOff": "音声 オフ",
     "topbar.voiceTitle": "音声ガイドと 5 回ごとの応援を切り替え",
     "topbar.offline": "100% ローカル処理",
+    "topbar.switchGame": "ゲーム切替",
+    "topbar.switchGameTitle": "種目一覧を開いてゲームを切り替え",
     "topbar.author": "作者について",
     "topbar.authorTitle": "作者 · Dasheng (@shengxinjing)",
+
+    "exerciseModal.title": "ゲームを切り替え",
+    "exerciseModal.closeAria": "ゲーム切替モーダルを閉じる",
 
     "panel.exercises": "種目を選ぶ",
     "panel.progress": "進捗",
@@ -848,8 +863,13 @@ export const UI_COPY = {
     "topbar.voiceOff": "음성 꺼짐",
     "topbar.voiceTitle": "음성 가이드 및 5회마다 응원 켜기/끄기",
     "topbar.offline": "100% 로컬 오프라인",
+    "topbar.switchGame": "게임 전환",
+    "topbar.switchGameTitle": "운동 목록을 열어 게임 전환",
     "topbar.author": "제작자",
     "topbar.authorTitle": "제작자 · Dasheng (@shengxinjing)",
+
+    "exerciseModal.title": "게임 전환",
+    "exerciseModal.closeAria": "게임 전환 창 닫기",
 
     "panel.exercises": "운동 선택",
     "panel.progress": "실시간 진행",

@@ -16,6 +16,14 @@ export interface PosePreloadProgress {
   totalBytes?: number;
 }
 
+export type StudioRuntimeMode = "local" | "static" | "bilibili-toy";
+
+export interface PoseAssetUrls {
+  readonly visionBundleUrl: string;
+  readonly wasmDirUrl: string;
+  readonly poseModelUrl: string;
+}
+
 const EXPECTED_MODEL_BYTES = 5_777_746;
 const EXPECTED_WASM_BYTES = 9_574_032;
 
@@ -26,20 +34,51 @@ let latestProgress: PosePreloadProgress | null = null;
 let loadGeneration = 0;
 const progressListeners = new Set<(progress: PosePreloadProgress) => void>();
 
-const VISION_BUNDLE_URL = new URL(
-  "../vendor/mediapipe/vision_bundle.mjs",
-  import.meta.url,
-).toString();
-const WASM_DIR_URL = new URL(
-  "../vendor/mediapipe/wasm",
-  import.meta.url,
-)
-  .toString()
-  .replace(/\/+$/, "");
-const POSE_MODEL_URL = new URL(
-  "../models/pose_landmarker_lite.task",
-  import.meta.url,
-).toString();
+export function normalizeStudioRuntimeMode(
+  raw: string | null | undefined,
+): StudioRuntimeMode {
+  const normalized = raw?.trim().toLowerCase();
+  if (normalized === "static") {
+    return "static";
+  }
+  if (normalized === "bilibili-toy") {
+    return "bilibili-toy";
+  }
+  return "local";
+}
+
+export function getStudioRuntimeMode(): StudioRuntimeMode {
+  if (typeof document === "undefined" || typeof document.querySelector !== "function") {
+    return "local";
+  }
+  const content = document
+    .querySelector('meta[name="tokenmove-runtime"]')
+    ?.getAttribute("content");
+  return normalizeStudioRuntimeMode(content);
+}
+
+export function resolvePoseAssetUrls(
+  runtimeMode: StudioRuntimeMode = getStudioRuntimeMode(),
+  moduleUrl: string = import.meta.url,
+): PoseAssetUrls {
+  // Bilibili Toy filters out .mjs and .task on upload, so that build renames
+  // the MediaPipe bundle to .js and the pose model payload to .data.
+  const bundleRel =
+    runtimeMode === "bilibili-toy"
+      ? "../vendor/mediapipe/vision_bundle.js"
+      : "../vendor/mediapipe/vision_bundle.mjs";
+  const modelRel =
+    runtimeMode === "bilibili-toy"
+      ? "../models/pose_landmarker_lite.data"
+      : "../models/pose_landmarker_lite.task";
+  return {
+    visionBundleUrl: new URL(bundleRel, moduleUrl).toString(),
+    wasmDirUrl: new URL("../vendor/mediapipe/wasm", moduleUrl)
+      .toString()
+      .replace(/\/+$/, ""),
+    poseModelUrl: new URL(modelRel, moduleUrl).toString(),
+  };
+}
 
 export async function readResponseBytesWithProgress(
   response: Response,
@@ -131,15 +170,15 @@ export function onPosePreloadProgress(
   };
 }
 
-function loadVisionBundle(): Promise<VisionBundle> {
+function loadVisionBundle(visionBundleUrl: string): Promise<VisionBundle> {
   // Dynamic import avoids a bare-specifier import map, which strict CSP blocks
   // for inline import maps. The bundle is still served from the same origin.
-  return import(VISION_BUNDLE_URL) as Promise<VisionBundle>;
+  return import(visionBundleUrl) as Promise<VisionBundle>;
 }
 
-async function getVisionBundle(): Promise<VisionBundle> {
+async function getVisionBundle(visionBundleUrl: string): Promise<VisionBundle> {
   if (!visionBundlePromise) {
-    visionBundlePromise = loadVisionBundle().catch((error: unknown) => {
+    visionBundlePromise = loadVisionBundle(visionBundleUrl).catch((error: unknown) => {
       visionBundlePromise = null;
       throw error;
     });
@@ -150,6 +189,7 @@ async function getVisionBundle(): Promise<VisionBundle> {
 async function createPoseLandmarker(
   generation: number,
 ): Promise<LoadedPoseLandmarker> {
+  const assetUrls = resolvePoseAssetUrls();
   let maxProgress = 0;
   const emit = (
     stage: PosePreloadStage,
@@ -174,8 +214,8 @@ async function createPoseLandmarker(
   };
 
   emit("engine", 0.04);
-  const vision = await getVisionBundle();
-  const fileset = await vision.FilesetResolver.forVisionTasks(WASM_DIR_URL);
+  const vision = await getVisionBundle(assetUrls.visionBundleUrl);
+  const fileset = await vision.FilesetResolver.forVisionTasks(assetUrls.wasmDirUrl);
   emit("model", 0.1);
 
   let wasmLoaded = 0;
@@ -216,7 +256,7 @@ async function createPoseLandmarker(
   })();
 
   const fetchModelPromise = (async (): Promise<Uint8Array> => {
-    const response = await fetch(POSE_MODEL_URL, {
+    const response = await fetch(assetUrls.poseModelUrl, {
       cache: "force-cache",
     });
     if (!response.ok) {

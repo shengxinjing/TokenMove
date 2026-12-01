@@ -160,7 +160,7 @@ export async function exportStaticStudio(options = {}) {
   await writeFile(path.join(outDir, "index.html"), staticHtml, "utf8");
   fileCount += 1;
 
-  // 2. styles.css, manifest.webmanifest, logo.svg (mono icon matches server.ts for mask-image)
+  // 2. styles.css, manifest.webmanifest, logo.svg, favicon.png
   await copyFile(
     path.join(publicDir, "styles.css"),
     path.join(outDir, "styles.css"),
@@ -170,10 +170,14 @@ export async function exportStaticStudio(options = {}) {
     path.join(outDir, "manifest.webmanifest"),
   );
   await copyFile(
-    path.join(assetsDir, "logo-mono.svg"),
+    path.join(assetsDir, "jige-icon.svg"),
     path.join(outDir, "logo.svg"),
   );
-  fileCount += 3;
+  await copyFile(
+    path.join(assetsDir, "bilibili-toy-icon.png"),
+    path.join(outDir, "favicon.png"),
+  );
+  fileCount += 4;
 
   // 3. Static images & Pose model
   await copyFile(
@@ -237,6 +241,7 @@ export async function exportLandingPage(options = {}) {
     ? path.resolve(options.docsDir)
     : path.join(repoRoot, "docs");
   const landingSource = path.join(repoRoot, "src", "landing", "index.html");
+  const assetsDir = path.join(repoRoot, "assets");
   const qrSource = path.join(
     repoRoot,
     "src",
@@ -249,10 +254,15 @@ export async function exportLandingPage(options = {}) {
   await mkdir(path.join(docsDir, "images"), { recursive: true });
   await copyFile(landingSource, path.join(docsDir, "index.html"));
   await copyFile(qrSource, path.join(docsDir, "images", "author-douyin-qr.png"));
+  await copyFile(path.join(assetsDir, "jige-icon.svg"), path.join(docsDir, "logo.svg"));
+  await copyFile(
+    path.join(assetsDir, "bilibili-toy-icon.png"),
+    path.join(docsDir, "favicon.png"),
+  );
 
   return {
     docsDir,
-    fileCount: 2,
+    fileCount: 4,
   };
 }
 

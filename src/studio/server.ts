@@ -581,8 +581,18 @@ async function handleRequest(
   }
 
   if (pathname === "/logo.svg") {
-    await serveFile(res, path.join(paths.assetsDir, "logo-mono.svg"), {
+    await serveFile(res, path.join(paths.assetsDir, "jige-icon.svg"), {
       contentType: "image/svg+xml; charset=utf-8",
+      cacheControl: "no-cache",
+      headOnly,
+      requiredAsset: true,
+    });
+    return;
+  }
+
+  if (pathname === "/favicon.png") {
+    await serveFile(res, path.join(paths.assetsDir, "bilibili-toy-icon.png"), {
+      contentType: "image/png",
       cacheControl: "no-cache",
       headOnly,
       requiredAsset: true,
