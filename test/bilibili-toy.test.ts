@@ -6,6 +6,17 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import {
+  APP_BILIBILI_CAPSULE_CLEARANCE_PX,
+  APP_NON_IMMERSIVE_CLEARANCE_PX,
+  type BilibiliContainerState,
+  type BilibiliToySdkLike,
+  DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX,
+  MIN_BILIBILI_BOTTOM_INSET_PX,
+  MOBILE_BILIBILI_TOOLBAR_CLEARANCE_PX,
+  computeBilibiliSafeInsets,
+  initBilibiliContainerInsets,
+} from "../src/studio/web/bilibili-container.js";
+import {
   getStudioRuntimeMode,
   normalizeStudioRuntimeMode,
   resolvePoseAssetUrls,
@@ -198,8 +209,18 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
 
   // Inspect transformed root index.html
   const html = await fs.readFile(path.join(outDir, "index.html"), "utf8");
+  assert.match(html, /<html lang="zh-CN" data-runtime="bilibili-toy">/);
   assert.match(html, /<meta name="tokenmove-runtime" content="bilibili-toy" \/>/);
+  assert.match(
+    html,
+    /<script id="bilibili-toy-sdk" src="https:\/\/s1\.hdslb\.com\/bfs\/seed\/toy\/app\/sdk\/toy-sdk\.js" async><\/script>/,
+  );
   assert.match(html, new RegExp(`href="\\.\\/${summary.stylesFilename.replace(".", "\\.")}"`));
+
+  // Inspect exported stylesheet for scoped Bilibili Toy safe-area layout rules
+  const css = await fs.readFile(path.join(outDir, summary.stylesFilename), "utf8");
+  assert.match(css, /html\[data-runtime="bilibili-toy"\]/);
+  assert.match(css, /--bili-top-inset/);
   assert.match(
     html,
     new RegExp(
@@ -209,12 +230,12 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   assert.doesNotMatch(html, /manifest\.webmanifest/);
   assert.doesNotMatch(html, /static-home-link/);
   assert.doesNotMatch(html, /href="\.\.\//);
+  assert.doesNotMatch(html, /author-modal-btn/);
+  assert.doesNotMatch(html, /id="author-modal"/);
   assert.doesNotMatch(html, /author-douyin-qr/);
   assert.doesNotMatch(html, /author-qr-lightbox/);
-  assert.doesNotMatch(html, /xiaohongshu\.com|github\.com|x\.com|youtube\.com/);
+  assert.doesNotMatch(html, /xiaohongshu\.com|github\.com|x\.com|youtube\.com|space\.bilibili\.com/);
   assert.doesNotMatch(html, /点击访问/);
-  assert.match(html, /https:\/\/space\.bilibili\.com\/26995758/);
-  assert.match(html, /author-link-card author-link-bili author-link-span-full/);
   assert.match(html, /href="\.\/logo\.svg"/);
   assert.match(html, /href="\.\/favicon\.png"/);
   assert.match(html, /id="mobile-game-switch-btn"/);
@@ -286,3 +307,196 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   const unzippedHtml = extractZipEntry(zipBuf, indexEntry).toString("utf8");
   assert.equal(unzippedHtml, html);
 });
+
+test("computeBilibiliSafeInsets clears Bilibili toolbar across PC Web, Mobile previewer, and App states", () => {
+  // PC Web (no SDK state)
+  assert.deepEqual(computeBilibiliSafeInsets(null, 1280), {
+    top: DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX,
+    right: 0,
+    bottom: MIN_BILIBILI_BOTTOM_INSET_PX,
+    left: 0,
+  });
+
+  // Mobile Web / Bilibili Toy previewer (no SDK state -> clears status bar + floating capsules)
+  assert.deepEqual(computeBilibiliSafeInsets(null, 390), {
+    top: MOBILE_BILIBILI_TOOLBAR_CLEARANCE_PX,
+    right: 0,
+    bottom: MIN_BILIBILI_BOTTOM_INSET_PX,
+    left: 0,
+  });
+
+  // Non-immersive App (container offsets status bar; keep floating capsule clearance)
+  assert.deepEqual(
+    computeBilibiliSafeInsets(
+      { deviceType: "phone", immersive: false, safeArea: { top: 0, right: 0, bottom: 0, left: 0 } },
+      390,
+    ),
+    {
+      top: APP_NON_IMMERSIVE_CLEARANCE_PX,
+      right: 0,
+      bottom: MIN_BILIBILI_BOTTOM_INSET_PX,
+      left: 0,
+    },
+  );
+
+  // iPhone App immersive mode: status bar + floating capsule clearance
+  assert.deepEqual(
+    computeBilibiliSafeInsets(
+      { deviceType: "phone", immersive: true, safeArea: { top: 47, right: 0, bottom: 34, left: 0 } },
+      390,
+    ),
+    {
+      top: 47 + APP_BILIBILI_CAPSULE_CLEARANCE_PX,
+      right: 0,
+      bottom: 46,
+      left: 0,
+    },
+  );
+
+  // Tiny non-zero status bar never dips below non-immersive capsule clearance
+  assert.equal(
+    computeBilibiliSafeInsets({ deviceType: "phone", safeArea: { top: 4 } }, 390).top,
+    APP_NON_IMMERSIVE_CLEARANCE_PX,
+  );
+
+  // Host already reporting full top-bar height (>= 72px) avoids double-adding capsule clearance
+  assert.equal(
+    computeBilibiliSafeInsets({ deviceType: "phone", safeArea: { top: 88 } }, 390).top,
+    98,
+  );
+
+  // Landscape phone with side notch safe areas (no top status bar; capsule clearance only)
+  assert.deepEqual(
+    computeBilibiliSafeInsets(
+      { deviceType: "phone", orientation: "landscape", immersive: true, safeArea: { top: 0, right: 44, bottom: 21, left: 44 } },
+      844,
+    ),
+    {
+      top: APP_NON_IMMERSIVE_CLEARANCE_PX,
+      right: 44,
+      bottom: 33,
+      left: 44,
+    },
+  );
+
+  // Invalid / extreme values are sanitized
+  assert.deepEqual(
+    computeBilibiliSafeInsets(
+      { safeArea: { top: Number.NaN, right: -20, bottom: 999, left: Infinity } },
+      1280,
+    ),
+    {
+      top: DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX,
+      right: 0,
+      bottom: 252,
+      left: 0,
+    },
+  );
+});
+
+test("initBilibiliContainerInsets syncs fallback, async SDK load, updates, and cleans up safely", async () => {
+  const vars = new Map<string, string>();
+  const dataset: Record<string, string | undefined> = {};
+  const target = {
+    style: {
+      setProperty(name: string, value: string) {
+        vars.set(name, value);
+      },
+    },
+    dataset,
+  };
+
+  let viewportWidth = 1280;
+  const capturedListeners: Array<(state: BilibiliContainerState) => void> = [];
+  let unsubscribed = false;
+  let sdkRef: BilibiliToySdkLike | undefined;
+
+  const sdkScript = new EventTarget();
+  const resizeTarget = new EventTarget();
+
+  const dispose = initBilibiliContainerInsets({
+    target,
+    getViewportWidth: () => viewportWidth,
+    getSdk: () => sdkRef,
+    sdkScriptElement: sdkScript,
+    resizeTarget,
+  });
+
+  // Immediate PC fallback before SDK loads
+  assert.equal(vars.get("--bili-top-inset"), `${DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX}px`);
+
+  // Viewport resize switches to compact fallback when no SDK is active
+  viewportWidth = 390;
+  resizeTarget.dispatchEvent(new Event("resize"));
+  assert.equal(vars.get("--bili-top-inset"), `${MOBILE_BILIBILI_TOOLBAR_CLEARANCE_PX}px`);
+
+  // Async SDK load attaches container state & subscription
+  sdkRef = {
+    isSupport: async (ability) =>
+      ability === "getContainerState" || ability === "onContainerChange",
+    getContainerState: async () => ({
+      deviceType: "phone",
+      viewport: { width: 390, height: 844 },
+      safeArea: { top: 47, right: 0, bottom: 34, left: 0 },
+      orientation: "portrait",
+      immersive: true,
+    }),
+    onContainerChange: (cb) => {
+      capturedListeners.push(cb);
+      return () => {
+        unsubscribed = true;
+      };
+    },
+  };
+  sdkScript.dispatchEvent(new Event("load"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(vars.get("--bili-top-inset"), `${47 + APP_BILIBILI_CAPSULE_CLEARANCE_PX}px`);
+  assert.equal(vars.get("--bili-bottom-inset"), "46px");
+  assert.equal(dataset.biliImmersive, "true");
+  assert.equal(dataset.biliDevice, "phone");
+  assert.equal(capturedListeners.length, 1);
+
+  // Dynamic rotation change updates insets immediately
+  capturedListeners[0]!({
+    deviceType: "phone",
+    viewport: { width: 844, height: 390 },
+    safeArea: { top: 0, right: 47, bottom: 21, left: 47 },
+    orientation: "landscape",
+    immersive: true,
+  });
+  assert.equal(vars.get("--bili-top-inset"), `${APP_NON_IMMERSIVE_CLEARANCE_PX}px`);
+  assert.equal(vars.get("--bili-left-inset"), "47px");
+  assert.equal(vars.get("--bili-right-inset"), "47px");
+
+  dispose();
+  assert.equal(unsubscribed, true);
+
+  // Unsupported Web SDK that throws synchronously never breaks initialization
+  const webVars = new Map<string, string>();
+  const webDispose = initBilibiliContainerInsets({
+    target: {
+      style: {
+        setProperty(name: string, value: string) {
+          webVars.set(name, value);
+        },
+      },
+    },
+    getViewportWidth: () => 1440,
+    getSdk: () => ({
+      isSupport: async () => true,
+      getContainerState: async () => {
+        throw new Error("[ToySDK] unsupported");
+      },
+      onContainerChange: () => {
+        throw new Error("[ToySDK] unsupported");
+      },
+    }),
+    sdkScriptElement: null,
+    resizeTarget: null,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(webVars.get("--bili-top-inset"), `${DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX}px`);
+  webDispose();
+});
+

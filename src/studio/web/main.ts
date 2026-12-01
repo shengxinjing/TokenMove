@@ -1,5 +1,6 @@
 import { StudioAudioCoach } from "./audio.js";
 import { initAuthorModal } from "./author-modal.js";
+import { initBilibiliContainerInsets } from "./bilibili-container.js";
 import {
   CameraCancelledError,
   type CameraFacingMode,
@@ -291,6 +292,7 @@ let preloadSeq = 0;
 let pendingIdleNotice: string | undefined;
 let exerciseModalOpen = false;
 let lastExerciseModalFocusEl: HTMLElement | null = null;
+let disposeBilibiliContainerInsets: (() => void) | null = null;
 
 function isTriggerMode(value: unknown): value is TriggerMode {
   return value === "token" || value === "interval" || value === "hybrid";
@@ -1570,6 +1572,11 @@ async function runInitialPreload(): Promise<void> {
 }
 
 function init(): void {
+  document.documentElement.dataset.runtime = studioRuntimeMode;
+  if (studioRuntimeMode === "bilibili-toy") {
+    disposeBilibiliContainerInsets = initBilibiliContainerInsets();
+  }
+
   const initialLocale = initLocale();
   if (langSelectEl) {
     langSelectEl.value = initialLocale;
@@ -1727,6 +1734,8 @@ function init(): void {
       currentSessionBreakId = null;
     }
     preloadSeq += 1;
+    disposeBilibiliContainerInsets?.();
+    disposeBilibiliContainerInsets = null;
     void closeCachedPoseLandmarker();
   };
 

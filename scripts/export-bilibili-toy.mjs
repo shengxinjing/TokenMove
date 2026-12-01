@@ -56,6 +56,8 @@ export const BILIBILI_ALLOWED_EXTENSIONS = new Set([
 
 export const MAX_INDEX_HTML_BYTES = 1024 * 1024;
 export const MAX_ZIP_BYTES = 50 * 1024 * 1024;
+export const BILIBILI_TOY_SDK_URL =
+  "https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js";
 
 const STORE_EXTENSIONS = new Set([
   ".mp3",
@@ -72,23 +74,6 @@ const STORE_EXTENSIONS = new Set([
 
 const CONTENT_HASH_BASENAME_RE =
   /[-._][A-Za-z0-9_-]*[0-9_-][A-Za-z0-9_-]*\.(?:js|css)$/;
-
-const BILIBILI_ONLY_AUTHOR_LINK = `        <div class="author-links-grid">
-          <a
-            href="https://space.bilibili.com/26995758"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="author-link-card author-link-bili author-link-span-full"
-          >
-            <span class="author-link-badge">B</span>
-            <span class="author-link-name" data-i18n="author.biliName">B 站（哔哩哔哩）</span>
-            <svg class="author-link-arrow" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M15 3h6v6" />
-              <path d="M10 14 21 3" />
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-            </svg>
-          </a>
-        </div>`;
 
 function buildCrc32Table() {
   const table = new Uint32Array(256);
@@ -182,6 +167,15 @@ export function transformHtmlForBilibiliToy(rawHtml, options) {
   const { stylesFilename, appDirName, mainFilename } = options;
   let html = rawHtml;
 
+  // 0. Mark root <html> with data-runtime="bilibili-toy" so safe-area / toolbar
+  // clearance CSS applies from first paint with zero layout shift.
+  html = replaceExactlyOnce(
+    html,
+    /<html\s+lang="zh-CN">/g,
+    '<html lang="zh-CN" data-runtime="bilibili-toy">',
+    "html root tag",
+  );
+
   // 1. Inject bilibili-toy runtime marker right after charset meta.
   const runtimeMeta = '    <meta name="tokenmove-runtime" content="bilibili-toy" />';
   if (html.includes('name="tokenmove-runtime"')) {
@@ -208,7 +202,8 @@ export function transformHtmlForBilibiliToy(rawHtml, options) {
     "manifest link",
   );
 
-  // 3. Point CSS and JS entry tags to content-hashed filenames.
+  // 3. Point CSS and JS entry tags to content-hashed filenames, and load the
+  // official Bilibili Toy JS SDK asynchronously for App safeArea/container sync.
   html = replaceExactlyOnce(
     html,
     /<link rel="stylesheet" href="\.\/styles\.css" \/>/g,
@@ -218,7 +213,7 @@ export function transformHtmlForBilibiliToy(rawHtml, options) {
   html = replaceExactlyOnce(
     html,
     /<script type="module" src="\.\/app\/main\.js"><\/script>/g,
-    `<script type="module" src="./${appDirName}/${mainFilename}"></script>`,
+    `<script id="bilibili-toy-sdk" src="${BILIBILI_TOY_SDK_URL}" async></script>\n    <script type="module" src="./${appDirName}/${mainFilename}"></script>`,
     "entry module script",
   );
 
@@ -230,18 +225,18 @@ export function transformHtmlForBilibiliToy(rawHtml, options) {
     "static-home-link",
   );
 
-  // 5. Downgrade author modal to Bilibili-only profile link (no off-platform
-  // links or external QR diversion assets).
+  // 5. Remove the Author button and modal completely: Bilibili Toy's built-in
+  // container header already displays the creator's avatar and Follow button.
   html = replaceExactlyOnce(
     html,
-    /[ \t]*<div class="author-links-grid">[\s\S]*?<\/div>/g,
-    BILIBILI_ONLY_AUTHOR_LINK,
-    "author-links-grid",
+    /[ \t]*<button\s+id="author-modal-btn"[\s\S]*?<\/button>\r?\n/g,
+    "",
+    "author-modal-btn",
   );
   html = removeBalancedDivBlock(
     html,
-    /<div\s+class="author-douyin-card">/i,
-    "author-douyin-card",
+    /<div\s+id="author-modal"[^>]*>/i,
+    "author-modal",
   );
   html = removeBalancedDivBlock(
     html,
@@ -508,6 +503,9 @@ export async function verifyBilibiliToyPackage(outDir, zipPath) {
     }
     if (!html.includes('<meta name="tokenmove-runtime" content="bilibili-toy" />')) {
       errors.push('index.html is missing <meta name="tokenmove-runtime" content="bilibili-toy" />');
+    }
+    if (!html.includes('data-runtime="bilibili-toy"')) {
+      errors.push('index.html is missing data-runtime="bilibili-toy" on <html>');
     }
     for (const forbidden of ["location.hash", "history.pushState", "history.replaceState"]) {
       if (html.includes(forbidden)) {
