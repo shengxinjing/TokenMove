@@ -1,6 +1,28 @@
 import { t } from "./i18n.js";
 
 export type CameraFacingMode = "user" | "environment";
+export type CameraPermissionState = "granted" | "denied" | "prompt" | "unknown";
+
+export interface PermissionStatusLike {
+  readonly state?: unknown;
+  onchange?: (() => void) | null;
+}
+
+export interface CameraPermissionsNavigatorLike {
+  readonly permissions?: {
+    query?: (descriptor: { name: string }) => Promise<PermissionStatusLike>;
+  };
+  readonly mediaDevices?: {
+    enumerateDevices?: () => Promise<
+      ReadonlyArray<{ readonly kind?: unknown; readonly label?: unknown }>
+    >;
+  };
+}
+
+export interface CameraPermissionQueryResult {
+  readonly state: CameraPermissionState;
+  readonly status: PermissionStatusLike | null;
+}
 
 export interface CameraSessionHandle {
   readonly stream: MediaStream;
@@ -31,10 +53,85 @@ export class CameraCancelledError extends Error {
 }
 
 export class CameraStartError extends Error {
-  constructor(message: string) {
+  readonly permissionDenied: boolean;
+
+  constructor(message: string, permissionDenied = false) {
     super(message);
     this.name = "CameraStartError";
+    this.permissionDenied = permissionDenied;
   }
+}
+
+export function normalizeCameraPermissionState(
+  state: unknown,
+): CameraPermissionState {
+  if (state === "granted" || state === "denied" || state === "prompt") {
+    return state;
+  }
+  return "unknown";
+}
+
+export function isCameraPermissionDeniedError(error: unknown): boolean {
+  const name =
+    error && typeof error === "object" && "name" in error
+      ? String((error as { name?: unknown }).name ?? "")
+      : "";
+  return name === "NotAllowedError" || name === "PermissionDeniedError";
+}
+
+export async function queryCameraPermissionState(
+  nav: CameraPermissionsNavigatorLike | null | undefined =
+    typeof navigator !== "undefined"
+      ? (navigator as unknown as CameraPermissionsNavigatorLike)
+      : null,
+): Promise<CameraPermissionQueryResult> {
+  try {
+    const query = nav?.permissions?.query;
+    if (typeof query === "function") {
+      const status = await query.call(nav?.permissions, { name: "camera" });
+      const state = normalizeCameraPermissionState(status?.state);
+      if (state !== "unknown") {
+        return { state, status: status ?? null };
+      }
+    }
+  } catch {
+    // Fall back to device-label heuristic on browsers without camera Permissions API.
+  }
+
+  try {
+    const enumerateDevices = nav?.mediaDevices?.enumerateDevices;
+    if (typeof enumerateDevices === "function") {
+      const devices = await enumerateDevices.call(nav?.mediaDevices);
+      const hasLabeledCamera = devices.some(
+        (device) =>
+          device?.kind === "videoinput" &&
+          typeof device.label === "string" &&
+          device.label.trim().length > 0,
+      );
+      if (hasLabeledCamera) {
+        return { state: "granted", status: null };
+      }
+    }
+  } catch {
+    // Ignore device enumeration failures.
+  }
+
+  return { state: "unknown", status: null };
+}
+
+export function shouldAutoStartOnExerciseSelect(options: {
+  viewState: "idle" | "preparing" | "active" | "completed" | "error" | "paused";
+  cameraPermissionGranted: boolean;
+  isSameExercise: boolean;
+}): boolean {
+  if (
+    options.isSameExercise ||
+    options.viewState === "preparing" ||
+    options.viewState === "active"
+  ) {
+    return false;
+  }
+  return options.cameraPermissionGranted || options.viewState === "completed";
 }
 
 export function isCameraSecureContext(
@@ -268,7 +365,10 @@ export async function startCamera(
     if (isCancelled() || signal?.aborted) {
       throw new CameraCancelledError();
     }
-    throw new CameraStartError(mapCameraError(error));
+    throw new CameraStartError(
+      mapCameraError(error),
+      isCameraPermissionDeniedError(error),
+    );
   }
 
   let stopped = false;

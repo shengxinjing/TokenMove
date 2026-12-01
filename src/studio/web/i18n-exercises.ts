@@ -133,9 +133,9 @@ export const EXERCISE_COPY: Readonly<
       estimatedDurationLabel: "约 40 秒",
       framingHint: "坐姿或站姿均可，双肩完整入镜就行（正对或微侧身都可以）",
       steps: [
-        "自然站直或坐正静止 0.35 秒，完成肩膀基准高度校准",
-        "肩膀先猛地往上顶过上方目标线（双肩齐顶或单肩顶起均可）",
-        "顺势用力往下顶过下方蓝线完成 1 次铁山靠，连踩节奏做满 20 次",
+        "自然站直或坐正静止 0.35 秒，完成肩膀基准校准",
+        "肩膀先往上顶过上方目标线（双肩或右肩起势均可）",
+        "顺势向右侧微沉发力，把右肩往右顶进右侧蓝区 +1，连踩节奏做满 20 次",
       ],
     },
     kamehameha: {
@@ -284,9 +284,9 @@ export const EXERCISE_COPY: Readonly<
       estimatedDurationLabel: "~40s",
       framingHint: "Sit or stand with both shoulders clearly visible (front or angled stance both work)",
       steps: [
-        "Hold still upright for 0.35s to calibrate your shoulder height baseline",
-        "Pop your shoulders UP past the top target bar (both shoulders or one tilted shoulder)",
-        "Drive your shoulders sharply DOWN past the lower bar for +1 - hit 20 rhythmic reps",
+        "Hold still upright for 0.35s to calibrate your shoulder baseline",
+        "Pop your shoulders UP past the top target bar first",
+        "Snap your right shoulder to the RIGHT into the blue target pad for +1 (20 reps)",
       ],
     },
     kamehameha: {
@@ -435,9 +435,9 @@ export const EXERCISE_COPY: Readonly<
       estimatedDurationLabel: "約 40 秒",
       framingHint: "座っても立っても OK。両肩が画面にしっかり映れば正面でも斜め向きでも認識します",
       steps: [
-        "自然な姿勢で 0.35 秒静止して肩の基準高さを校正します",
-        "まず肩を上へグッと突き上げて上の目標ラインを越えます（両肩・片肩どちらでも OK）",
-        "勢いよく肩を下へ落とし込んで下の青ラインを越えると 1 回。リズムよく計 20 回！",
+        "自然な姿勢で 0.35 秒静止して肩の基準位置を校正します",
+        "まず肩を上へグッと突き上げて上の目標ラインを越えます",
+        "そのまま右肩を右へ突き出して右側の青いパッドへ当てると +1。リズムよく計 20 回！",
       ],
     },
     kamehameha: {
@@ -586,9 +586,9 @@ export const EXERCISE_COPY: Readonly<
       estimatedDurationLabel: "약 40초",
       framingHint: "앉거나 서서 양어깨가 잘 보이면 됩니다(정면·측면 각도 모두 인식)",
       steps: [
-        "바른 자세로 0.35초 멈춰 어깨 기준 높이를 보정합니다",
-        "먼저 어깨를 위로 톡 밀어 위쪽 목표선을 넘겨 주세요(양어깨·한쪽 어깨 모두 OK)",
-        "그대로 어깨를 아래로 꾹 내려 아래쪽 파란선을 넘기면 1회! 리듬에 맞춰 총 20회",
+        "바른 자세로 0.35초 멈춰 어깨 기준 위치를 보정합니다",
+        "먼저 어깨를 위로 톡 밀어 위쪽 목표선을 넘겨 주세요",
+        "그대로 오른쪽 어깨를 오른쪽 파란 구역으로 힘차게 치면 +1! 리듬에 맞춰 총 20회",
       ],
     },
     kamehameha: {
@@ -735,7 +735,8 @@ export interface OverlayCopyTable {
   readonly airShotPocketLine: string;
   readonly ironShoulderToast: (reps: number, combo: number) => string;
   readonly ironShoulderPadUp: string;
-  readonly ironShoulderPadDown: string;
+  readonly ironShoulderPadRight: string;
+  readonly ironShoulderWrongLeft: string;
   readonly kamehamehaToast: (reps: number) => string;
   readonly kamehamehaChargeOrb: string;
   readonly kamehamehaBlastNow: string;
@@ -793,7 +794,8 @@ export interface OverlayCopyTable {
     airShotFollow: string;
     airShotReload: string;
     ironShoulderUp: string;
-    ironShoulderDown: string;
+    ironShoulderRight: string;
+    ironShoulderWrongSide: string;
     kamehamehaCharge: string;
     kamehamehaCharging: string;
     kamehamehaBlast: string;
@@ -899,7 +901,8 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
     ironShoulderToast: (reps, combo) =>
       combo >= 2 ? `铁山靠 +1 · 两年半 x${combo}` : `铁山靠命中 x${reps} !`,
     ironShoulderPadUp: "↑ 往上顶",
-    ironShoulderPadDown: "↓ 往下顶",
+    ironShoulderPadRight: "→ 往右顶",
+    ironShoulderWrongLeft: "反了！往右顶 →",
     kamehamehaToast: (reps) => `龟派气功发射 x${reps} !`,
     kamehamehaChargeOrb: "蓄力中...",
     kamehamehaBlastNow: "推出发射!",
@@ -915,7 +918,7 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       punch: ["抬拳就绪", "击打沙袋", "拉回连击"],
       squat: ["1 下蹲", "2 蹲底", "3 站直"],
       airShot: ["胸前抱球", "举手压腕", "收手再投"],
-      ironShoulder: ["基准校准", "往上顶肩", "往下顶 +1"],
+      ironShoulder: ["基准校准", "往上顶肩", "往右顶 +1"],
       kamehameha: ["身侧蓄力", "蓄满气弹", "猛推发射"],
       ultraman: ["张臂充能", "比十字手", "光线发射"],
     },
@@ -957,7 +960,8 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       airShotFollow: "压腕入网 ✓",
       airShotReload: "收手接球",
       ironShoulderUp: "肩膀往上顶",
-      ironShoulderDown: "肩膀往下顶",
+      ironShoulderRight: "顺势往右顶",
+      ironShoulderWrongSide: "往右顶！",
       kamehamehaCharge: "身侧合手",
       kamehamehaCharging: "气弹蓄力",
       kamehamehaBlast: "猛推发射!",
@@ -988,7 +992,7 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       airShotStreakReps: (streak, reps, target) => `${streak}连中 · ${reps}/${target}球`,
       airShotReps: (reps, target) => `压腕出手 · ${reps}/${target}球`,
       ironShoulderComboReps: (combo, reps, target) => `连靠 x${combo} · ${reps}/${target}靠`,
-      ironShoulderReps: (reps, target) => `先上后下 · ${reps}/${target}靠`,
+      ironShoulderReps: (reps, target) => `上顶右靠 · ${reps}/${target}靠`,
       chargePct: (pct) => `蓄力 ${pct}%`,
       fireReady: "能量满格 · 发射!",
       crossPct: (pct) => `十字对准 ${pct}%`,
@@ -1061,7 +1065,8 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
     ironShoulderToast: (reps, combo) =>
       combo >= 2 ? `BOOM! +1 · COMBO x${combo}` : `SHOULDER HIT x${reps}!`,
     ironShoulderPadUp: "↑ POP UP",
-    ironShoulderPadDown: "↓ DRIVE DOWN",
+    ironShoulderPadRight: "→ STRIKE RIGHT",
+    ironShoulderWrongLeft: "Wrong way! Strike RIGHT →",
     kamehamehaToast: (reps) => `KAMEHAMEHA x${reps}!`,
     kamehamehaChargeOrb: "Charging...",
     kamehamehaBlastNow: "FIRE!",
@@ -1077,7 +1082,7 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       punch: ["1 Guard", "2 Hit", "3 Combo"],
       squat: ["1 Down", "2 Depth", "3 Stand"],
       airShot: ["1 Load", "2 Shoot", "3 Reload"],
-      ironShoulder: ["1 Calib", "2 Pop Up", "3 Drop +1"],
+      ironShoulder: ["1 Calib", "2 Pop Up", "3 Hit Right"],
       kamehameha: ["1 Cup", "2 Charge", "3 Blast"],
       ultraman: ["1 Spread", "2 Cross +", "3 Fire"],
     },
@@ -1119,7 +1124,8 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       airShotFollow: "Swish ✓",
       airShotReload: "Reload",
       ironShoulderUp: "Pop Up ↑",
-      ironShoulderDown: "Drive Down ↓",
+      ironShoulderRight: "Strike Right →",
+      ironShoulderWrongSide: "Go Right →",
       kamehamehaCharge: "Cup Hands",
       kamehamehaCharging: "Charging",
       kamehamehaBlast: "FIRE NOW!",
@@ -1150,7 +1156,7 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       airShotStreakReps: (streak, reps, target) => `Streak ${streak} · ${reps}/${target}`,
       airShotReps: (reps, target) => `Shoot · ${reps}/${target}`,
       ironShoulderComboReps: (combo, reps, target) => `Combo x${combo} · ${reps}/${target}`,
-      ironShoulderReps: (reps, target) => `Up & Down · ${reps}/${target}`,
+      ironShoulderReps: (reps, target) => `Up & Right · ${reps}/${target}`,
       chargePct: (pct) => `Charge ${pct}%`,
       fireReady: "Charged · FIRE!",
       crossPct: (pct) => `Cross ${pct}%`,
@@ -1223,7 +1229,8 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
     ironShoulderToast: (reps, combo) =>
       combo >= 2 ? `鉄山靠 +1 · 連撃 x${combo}` : `鉄山靠ヒット x${reps}!`,
     ironShoulderPadUp: "↑ 上へトップ",
-    ironShoulderPadDown: "↓ 下へドロップ",
+    ironShoulderPadRight: "→ 右へ鉄山靠",
+    ironShoulderWrongLeft: "逆方向！右へ →",
     kamehamehaToast: (reps) => `かめはめ波 x${reps}!`,
     kamehamehaChargeOrb: "チャージ中...",
     kamehamehaBlastNow: "発射！",
@@ -1239,7 +1246,7 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       punch: ["構える", "打つ", "引いて連打"],
       squat: ["1 しゃがむ", "2 ボトム", "3 立つ"],
       airShot: ["胸前構え", "頭上リリース", "戻し構え"],
-      ironShoulder: ["基準校正", "上へトップ", "下へ +1"],
+      ironShoulder: ["基準校正", "上へトップ", "右へ +1"],
       kamehameha: ["横で構え", "気弾満タン", "一気に発射"],
       ultraman: ["腕広げ充電", "十字ポーズ", "光線発射"],
     },
@@ -1281,7 +1288,8 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       airShotFollow: "スウィッシュ ✓",
       airShotReload: "胸前へ戻す",
       ironShoulderUp: "肩を上へ ↑",
-      ironShoulderDown: "肩を下へ ↓",
+      ironShoulderRight: "右へ鉄山靠 →",
+      ironShoulderWrongSide: "右方向へ →",
       kamehamehaCharge: "横で構え",
       kamehamehaCharging: "気弾チャージ",
       kamehamehaBlast: "今だ発射!",
@@ -1312,7 +1320,7 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       airShotStreakReps: (streak, reps, target) => `${streak}連続 · ${reps}/${target}`,
       airShotReps: (reps, target) => `シュート · ${reps}/${target}`,
       ironShoulderComboReps: (combo, reps, target) => `連撃 x${combo} · ${reps}/${target}`,
-      ironShoulderReps: (reps, target) => `上下リズム · ${reps}/${target}`,
+      ironShoulderReps: (reps, target) => `上→右リズム · ${reps}/${target}`,
       chargePct: (pct) => `チャージ ${pct}%`,
       fireReady: "満タン · 発射!",
       crossPct: (pct) => `十字 ${pct}%`,
@@ -1385,7 +1393,8 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
     ironShoulderToast: (reps, combo) =>
       combo >= 2 ? `철산고 +1 · 콤보 x${combo}` : `철산고 명중 x${reps}!`,
     ironShoulderPadUp: "↑ 위로 톡",
-    ironShoulderPadDown: "↓ 아래로 꾹",
+    ironShoulderPadRight: "→ 오른쪽 철산고",
+    ironShoulderWrongLeft: "반대! 오른쪽으로 →",
     kamehamehaToast: (reps) => `에네르기파 x${reps}!`,
     kamehamehaChargeOrb: "충전 중...",
     kamehamehaBlastNow: "발사!",
@@ -1401,7 +1410,7 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       punch: ["가드", "타격", "회수 연타"],
       squat: ["1 앉기", "2 최저점", "3 일어서기"],
       airShot: ["공 잡기", "머리위 슛", "재장전"],
-      ironShoulder: ["기준 보정", "위로 톡", "아래로 +1"],
+      ironShoulder: ["기준 보정", "위로 톡", "오른쪽 +1"],
       kamehameha: ["옆구리 충전", "에너지 만땅", "밀어 발사"],
       ultraman: ["팔 펼쳐 충전", "십자 포즈", "광선 발사"],
     },
@@ -1443,7 +1452,8 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       airShotFollow: "클린 슛 ✓",
       airShotReload: "재장전",
       ironShoulderUp: "어깨 위로 ↑",
-      ironShoulderDown: "어깨 아래로 ↓",
+      ironShoulderRight: "오른쪽 타격 →",
+      ironShoulderWrongSide: "오른쪽으로 →",
       kamehamehaCharge: "옆구리 모으기",
       kamehamehaCharging: "기 충전 중",
       kamehamehaBlast: "지금 발사!",
@@ -1474,7 +1484,7 @@ export const OVERLAY_COPY: Readonly<Record<Locale, OverlayCopyTable>> = {
       airShotStreakReps: (streak, reps, target) => `${streak}연속 · ${reps}/${target}`,
       airShotReps: (reps, target) => `슛 · ${reps}/${target}`,
       ironShoulderComboReps: (combo, reps, target) => `콤보 x${combo} · ${reps}/${target}`,
-      ironShoulderReps: (reps, target) => `위·아래 · ${reps}/${target}`,
+      ironShoulderReps: (reps, target) => `위→오른쪽 · ${reps}/${target}`,
       chargePct: (pct) => `충전 ${pct}%`,
       fireReady: "충전 완료 · 발사!",
       crossPct: (pct) => `십자 ${pct}%`,

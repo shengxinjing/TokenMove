@@ -181,37 +181,68 @@ test("AirShotTracker rejects shallow lifts below head height and handles gate fa
 });
 
 // ---------------------------------------------------------------------------
-// 2. Iron Shoulder Pop ("铁山靠": shoulders pop UP then drive DOWN)
+// 2. Iron Shoulder ("铁山靠": shoulders pop UP then strike SCREEN RIGHT)
 // ---------------------------------------------------------------------------
+
+interface IronShoulderFrameParams {
+  screenDx?: number;
+  screenLeftDy?: number;
+  screenRightDy?: number;
+  hideFace?: boolean;
+  mirrored?: boolean;
+}
 
 function ironShoulderFrame(
   timestampMs: number,
-  leftDy = 0,
-  rightDy = leftDy,
-  options: { hideFace?: boolean } = {},
+  params: IronShoulderFrameParams = {},
 ) {
+  const {
+    screenDx = 0,
+    screenLeftDy = 0,
+    screenRightDy = screenLeftDy,
+    hideFace = false,
+    mirrored = true,
+  } = params;
+
+  // Under mirrored front camera (default), raw x=0.4 maps to screen-right (0.6)
+  // and raw x=0.6 maps to screen-left (0.4); moving screen-right decreases raw x.
+  const rawDx = mirrored ? -screenDx : screenDx;
+  const leftShoulderDy = mirrored ? screenRightDy : screenLeftDy;
+  const rightShoulderDy = mirrored ? screenLeftDy : screenRightDy;
+
   const overrides: LandmarkOverrides = {
-    [POSE_INDEX.LEFT_SHOULDER]: { x: 0.4, y: 0.25 + leftDy, visibility: 0.95 },
-    [POSE_INDEX.RIGHT_SHOULDER]: { x: 0.6, y: 0.25 + rightDy, visibility: 0.95 },
+    [POSE_INDEX.LEFT_SHOULDER]: {
+      x: 0.4 + rawDx,
+      y: 0.25 + leftShoulderDy,
+      visibility: 0.95,
+    },
+    [POSE_INDEX.RIGHT_SHOULDER]: {
+      x: 0.6 + rawDx,
+      y: 0.25 + rightShoulderDy,
+      visibility: 0.95,
+    },
   };
-  if (options.hideFace) {
+  if (hideFace) {
     overrides[POSE_INDEX.NOSE] = { x: 0.5, y: 0.16, visibility: 0.05 };
     overrides[POSE_INDEX.LEFT_EAR] = { x: 0.46, y: 0.16, visibility: 0.05 };
     overrides[POSE_INDEX.RIGHT_EAR] = { x: 0.54, y: 0.16, visibility: 0.05 };
     overrides[POSE_INDEX.LEFT_EYE] = { x: 0.48, y: 0.15, visibility: 0.05 };
     overrides[POSE_INDEX.RIGHT_EYE] = { x: 0.52, y: 0.15, visibility: 0.05 };
   }
-  return makePoseFrame(timestampMs, overrides);
+  return {
+    ...makePoseFrame(timestampMs, overrides),
+    mirrored,
+  };
 }
 
 function calibrateIronShoulder(
   tracker: IronShoulderTracker,
   startMs = 0,
-  options: { hideFace?: boolean } = {},
+  options: { hideFace?: boolean; mirrored?: boolean } = {},
 ): number {
   let t = startMs;
   for (let i = 0; i <= 6; i += 1) {
-    const out = tracker.update(ironShoulderFrame(t, 0, 0, options));
+    const out = tracker.update(ironShoulderFrame(t, options));
     if (out.phase === "ready") {
       return t;
     }
@@ -220,102 +251,214 @@ function calibrateIronShoulder(
   throw new Error("IronShoulderTracker did not finish calibration");
 }
 
-test("IronShoulderTracker scores up-then-down pops (double and single shoulder) and resists false triggers", () => {
+test("IronShoulderTracker scores up-then-right strikes, rejects leftward strikes, and resists false triggers", () => {
   const tracker = new IronShoulderTracker();
   let t = calibrateIronShoulder(tracker, 0);
 
-  // Anti-cheat 1: dropping straight DOWN without popping UP first must NOT count
+  // Anti-cheat 1: striking straight RIGHT without popping UP first must NOT count
   for (let i = 0; i < 4; i += 1) {
     t += 50;
-    const dropOnly = tracker.update(ironShoulderFrame(t, 0.025, 0.025));
-    assert.equal(dropOnly.repCompleted, false);
-    assert.equal(dropOnly.reps, 0);
-    assert.equal(dropOnly.phase, "ready");
+    const rightOnly = tracker.update(
+      ironShoulderFrame(t, { screenDx: 0.038, screenLeftDy: -0.004, screenRightDy: 0.01 }),
+    );
+    assert.equal(rightOnly.repCompleted, false);
+    assert.equal(rightOnly.reps, 0);
+    assert.equal(rightOnly.phase, "ready");
   }
 
-  // Return to neutral, then Rep 1: both shoulders pop UP (dy = -0.028 -> lift +0.14)
+  // Return to neutral, then Rep 1: both shoulders pop UP (dy = -0.024 -> lift +0.12)
   t += 50;
-  tracker.update(ironShoulderFrame(t, 0, 0));
+  tracker.update(ironShoulderFrame(t));
   t += 50;
-  const upStart = tracker.update(ironShoulderFrame(t, -0.028, -0.028));
+  const upStart = tracker.update(
+    ironShoulderFrame(t, { screenLeftDy: -0.024, screenRightDy: -0.024 }),
+  );
   assert.equal(upStart.phase, "pop-up");
   assert.equal(upStart.repCompleted, false);
 
   t += 50;
-  const peaked = tracker.update(ironShoulderFrame(t, -0.028, -0.028));
-  assert.equal(peaked.phase, "drop-down");
-  assert.equal(peaked.guidance, "iron-shoulder-down");
+  const peaked = tracker.update(
+    ironShoulderFrame(t, { screenLeftDy: -0.024, screenRightDy: -0.024 }),
+  );
+  assert.equal(peaked.phase, "strike-right");
+  assert.equal(peaked.guidance, "iron-shoulder-right");
   assert.equal(peaked.repCompleted, false);
 
-  // Holding at the UP peak without dropping down must NOT count
-  for (let i = 0; i < 4; i += 1) {
+  // Anti-cheat 2: holding at the UP peak must NOT count
+  for (let i = 0; i < 3; i += 1) {
     t += 60;
-    const holdUp = tracker.update(ironShoulderFrame(t, -0.028, -0.028));
+    const holdUp = tracker.update(
+      ironShoulderFrame(t, { screenLeftDy: -0.024, screenRightDy: -0.024 }),
+    );
     assert.equal(holdUp.repCompleted, false);
     assert.equal(holdUp.reps, 0);
-    assert.equal(holdUp.phase, "drop-down");
+    assert.equal(holdUp.phase, "strike-right");
   }
 
-  // Drive both shoulders DOWN past baseline (dy = +0.015 -> downDepth 0.075, travel 0.215) -> +1!
+  // Anti-cheat 3: dropping straight DOWN vertically with zero rightward drive must NOT count
+  for (let i = 0; i < 3; i += 1) {
+    t += 50;
+    const dropStraight = tracker.update(
+      ironShoulderFrame(t, { screenDx: 0, screenLeftDy: 0.012, screenRightDy: 0.012 }),
+    );
+    assert.equal(dropStraight.repCompleted, false);
+    assert.equal(dropStraight.reps, 0);
+    assert.equal(dropStraight.phase, "strike-right");
+  }
+
+  // Anti-cheat 4: thrusting LEFT (wrong side!) must NOT count and must emit wrong-side guidance
   t += 50;
-  tracker.update(ironShoulderFrame(t, 0.015, 0.015));
+  const wrongLeft1 = tracker.update(
+    ironShoulderFrame(t, { screenDx: -0.036, screenLeftDy: 0.01, screenRightDy: -0.006 }),
+  );
+  assert.equal(wrongLeft1.repCompleted, false);
+  assert.equal(wrongLeft1.reps, 0);
+  assert.equal(wrongLeft1.phase, "strike-right");
+  assert.equal(wrongLeft1.guidance, "iron-shoulder-wrong-side");
+  assert.equal(wrongLeft1.metrics.wrongSide, 1);
+
   t += 50;
-  const rep1 = tracker.update(ironShoulderFrame(t, 0.015, 0.015));
+  const wrongLeft2 = tracker.update(
+    ironShoulderFrame(t, { screenDx: -0.038, screenLeftDy: 0.012, screenRightDy: -0.008 }),
+  );
+  assert.equal(wrongLeft2.repCompleted, false);
+  assert.equal(wrongLeft2.reps, 0);
+  assert.equal(wrongLeft2.guidance, "iron-shoulder-wrong-side");
+
+  // Now strike SCREEN RIGHT with natural seated/standing posture (no forced slouch!) -> +1!
+  t += 50;
+  tracker.update(
+    ironShoulderFrame(t, { screenDx: 0.034, screenLeftDy: -0.004, screenRightDy: 0.008 }),
+  );
+  t += 50;
+  const rep1 = tracker.update(
+    ironShoulderFrame(t, { screenDx: 0.034, screenLeftDy: -0.004, screenRightDy: 0.008 }),
+  );
   assert.equal(rep1.repCompleted, true);
   assert.equal(rep1.reps, 1);
   assert.equal(rep1.metrics.combo, 1);
   assert.equal(rep1.phase, "ready");
 
-  // Staying slumped at the bottom must NOT double-count
+  // Anti-cheat 5: holding that static right-leaning pose (left shoulder high, right shoulder low)
+  // must NOT double-count and must NOT re-arm into pop-up/strike-right
   for (let i = 0; i < 5; i += 1) {
     t += 70;
-    const slumped = tracker.update(ironShoulderFrame(t, 0.018, 0.018));
-    assert.equal(slumped.repCompleted, false);
-    assert.equal(slumped.reps, 1);
+    const heldRight = tracker.update(
+      ironShoulderFrame(t, { screenDx: 0.034, screenLeftDy: -0.028, screenRightDy: 0.012 }),
+    );
+    assert.equal(heldRight.repCompleted, false);
+    assert.equal(heldRight.reps, 1);
+    assert.equal(heldRight.phase, "ready");
   }
 
-  // Rep 2: single-shoulder tilted pop (right shoulder pops UP high while left dips slightly)
+  // Return to neutral, then Rep 2: right-shoulder pop UP followed by clockwise right-down strike
   t += 120;
-  tracker.update(ironShoulderFrame(t, 0.008, -0.034));
+  tracker.update(ironShoulderFrame(t));
   t += 50;
-  const singlePeak = tracker.update(ironShoulderFrame(t, 0.008, -0.034));
-  assert.equal(singlePeak.phase, "drop-down");
+  tracker.update(ironShoulderFrame(t, { screenLeftDy: 0, screenRightDy: -0.026 }));
+  t += 50;
+  const singlePeak = tracker.update(
+    ironShoulderFrame(t, { screenLeftDy: 0, screenRightDy: -0.026 }),
+  );
+  assert.equal(singlePeak.phase, "strike-right");
   assert.equal(singlePeak.repCompleted, false);
 
-  // Anti-cheat 2: holding that static tilted pose (right UP, left DOWN) must NOT score DOWN!
-  for (let i = 0; i < 4; i += 1) {
-    t += 60;
-    const staticTilt = tracker.update(ironShoulderFrame(t, 0.016, -0.034));
-    assert.equal(staticTilt.repCompleted, false);
-    assert.equal(staticTilt.reps, 1);
-    assert.equal(staticTilt.phase, "drop-down");
-  }
-
-  // Now slam that right shoulder DOWN (dy = +0.014) -> scores Rep 2 + combo x2!
   t += 50;
-  tracker.update(ironShoulderFrame(t, 0.002, 0.014));
+  tracker.update(
+    ironShoulderFrame(t, { screenDx: 0.024, screenLeftDy: -0.008, screenRightDy: 0.012 }),
+  );
   t += 50;
-  const rep2 = tracker.update(ironShoulderFrame(t, 0.002, 0.014));
+  const rep2 = tracker.update(
+    ironShoulderFrame(t, { screenDx: 0.024, screenLeftDy: -0.008, screenRightDy: 0.012 }),
+  );
   assert.equal(rep2.repCompleted, true);
   assert.equal(rep2.reps, 2);
   assert.equal(rep2.metrics.combo, 2);
 });
 
-test("IronShoulderTracker works in angled/back-turned stance without frontal face landmarks", () => {
-  const tracker = new IronShoulderTracker();
-  let t = calibrateIronShoulder(tracker, 0, { hideFace: true });
+test("IronShoulderTracker supports unmirrored rear camera and angled/back-turned stance", () => {
+  // 1. Rear camera (mirrored: false)
+  const rearTracker = new IronShoulderTracker();
+  let t = calibrateIronShoulder(rearTracker, 0, { mirrored: false });
 
   t += 50;
-  tracker.update(ironShoulderFrame(t, -0.028, -0.028, { hideFace: true }));
+  rearTracker.update(
+    ironShoulderFrame(t, { mirrored: false, screenLeftDy: -0.024, screenRightDy: -0.024 }),
+  );
   t += 50;
-  const up = tracker.update(ironShoulderFrame(t, -0.028, -0.028, { hideFace: true }));
+  const rearUp = rearTracker.update(
+    ironShoulderFrame(t, { mirrored: false, screenLeftDy: -0.024, screenRightDy: -0.024 }),
+  );
+  assert.equal(rearUp.phase, "strike-right");
+
+  // Leftward shift in rear camera triggers wrong-side warning
+  t += 50;
+  const rearWrong = rearTracker.update(
+    ironShoulderFrame(t, {
+      mirrored: false,
+      screenDx: -0.036,
+      screenLeftDy: 0.01,
+      screenRightDy: -0.006,
+    }),
+  );
+  assert.equal(rearWrong.repCompleted, false);
+  assert.equal(rearWrong.guidance, "iron-shoulder-wrong-side");
+
+  // Rightward strike in rear camera scores +1
+  t += 50;
+  rearTracker.update(
+    ironShoulderFrame(t, {
+      mirrored: false,
+      screenDx: 0.034,
+      screenLeftDy: -0.004,
+      screenRightDy: 0.008,
+    }),
+  );
+  t += 50;
+  const rearRep = rearTracker.update(
+    ironShoulderFrame(t, {
+      mirrored: false,
+      screenDx: 0.034,
+      screenLeftDy: -0.004,
+      screenRightDy: 0.008,
+    }),
+  );
+  assert.equal(rearRep.repCompleted, true);
+  assert.equal(rearRep.reps, 1);
+
+  // 2. Angled / back-turned stance without frontal face landmarks
+  const backTracker = new IronShoulderTracker();
+  t = calibrateIronShoulder(backTracker, 0, { hideFace: true });
+
+  t += 50;
+  backTracker.update(
+    ironShoulderFrame(t, { hideFace: true, screenLeftDy: -0.024, screenRightDy: -0.024 }),
+  );
+  t += 50;
+  const up = backTracker.update(
+    ironShoulderFrame(t, { hideFace: true, screenLeftDy: -0.024, screenRightDy: -0.024 }),
+  );
   assert.equal(up.gateOk, true);
-  assert.equal(up.phase, "drop-down");
+  assert.equal(up.phase, "strike-right");
 
   t += 50;
-  tracker.update(ironShoulderFrame(t, 0.014, 0.014, { hideFace: true }));
+  backTracker.update(
+    ironShoulderFrame(t, {
+      hideFace: true,
+      screenDx: 0.034,
+      screenLeftDy: -0.004,
+      screenRightDy: 0.008,
+    }),
+  );
   t += 50;
-  const rep = tracker.update(ironShoulderFrame(t, 0.014, 0.014, { hideFace: true }));
+  const rep = backTracker.update(
+    ironShoulderFrame(t, {
+      hideFace: true,
+      screenDx: 0.034,
+      screenLeftDy: -0.004,
+      screenRightDy: 0.008,
+    }),
+  );
   assert.equal(rep.repCompleted, true);
   assert.equal(rep.reps, 1);
 });
@@ -534,7 +677,48 @@ test("Active fun exercises are registered under category 'fun' with HUD tones an
     resolveExerciseVisualTone("iron-shoulder", "pop-up", true, { upProgress: 0.85 }),
     "success",
   );
-  assert.equal(resolveExerciseVisualTone("iron-shoulder", "drop-down", true), "return");
+  assert.equal(
+    resolveExerciseVisualTone("iron-shoulder", "strike-right", true, { rightProgress: 0.3 }),
+    "return",
+  );
+  assert.equal(
+    resolveExerciseVisualTone("iron-shoulder", "strike-right", true, { rightProgress: 0.9 }),
+    "success",
+  );
+  assert.equal(
+    resolveExerciseVisualTone("iron-shoulder", "strike-right", true, { wrongSide: 1 }),
+    "warning",
+  );
+
+  const zhWrongIron = formatSessionGuidance(
+    "iron-shoulder-wrong-side",
+    undefined,
+    0,
+    {
+      exerciseId: "iron-shoulder",
+      phase: "strike-right",
+      gateOk: true,
+      progress: 0.5,
+      metrics: { wrongSide: 1 },
+    },
+    "zh",
+  );
+  assert.match(zhWrongIron, /往右/);
+
+  const enWrongIron = formatSessionGuidance(
+    "iron-shoulder-wrong-side",
+    undefined,
+    0,
+    {
+      exerciseId: "iron-shoulder",
+      phase: "strike-right",
+      gateOk: true,
+      progress: 0.5,
+      metrics: { wrongSide: 1 },
+    },
+    "en",
+  );
+  assert.match(enWrongIron, /RIGHT/);
 
   assert.equal(resolveExerciseVisualTone("kamehameha", "charging", true), "calibrating");
   assert.equal(resolveExerciseVisualTone("kamehameha", "charged", true), "success");

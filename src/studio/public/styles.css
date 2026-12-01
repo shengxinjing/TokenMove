@@ -557,6 +557,19 @@ body.is-modal-open {
   font-size: 0.98rem;
 }
 
+.stage-actions.has-next-action .btn.stage-start-btn {
+  min-width: 132px;
+  padding: 11px 20px;
+}
+
+.btn.stage-next-btn {
+  width: auto;
+  min-width: 176px;
+  padding: 11px 20px;
+  border-radius: 16px;
+  font-size: 0.96rem;
+}
+
 .btn.stage-snooze-btn {
   width: auto;
   min-width: 116px;
@@ -1085,6 +1098,29 @@ body.is-modal-open {
 }
 
 .btn-primary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  box-shadow: 0 2px 0 var(--ink);
+  transform: none;
+}
+
+.btn-mint {
+  background: linear-gradient(180deg, #34d399 0%, #10b981 100%);
+  color: #ffffff;
+  text-shadow: 0 1px 0 rgba(6, 78, 59, 0.28);
+  box-shadow: 0 4px 0 var(--ink), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+.btn-mint:hover:not(:disabled) {
+  filter: brightness(1.04);
+  box-shadow: 0 6px 0 var(--ink), inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+.btn-mint:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.btn-mint:disabled {
   opacity: 0.65;
   cursor: not-allowed;
   box-shadow: 0 2px 0 var(--ink);
@@ -2158,6 +2194,17 @@ button:focus-visible {
     min-width: 184px;
     padding: 10px 20px;
     font-size: 0.92rem;
+  }
+
+  .stage-actions.has-next-action .btn.stage-start-btn {
+    min-width: 118px;
+    padding: 10px 16px;
+  }
+
+  .btn.stage-next-btn {
+    min-width: 160px;
+    padding: 10px 16px;
+    font-size: 0.9rem;
   }
 
   .stage-hud-row {

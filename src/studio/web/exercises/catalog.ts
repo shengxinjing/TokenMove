@@ -204,9 +204,9 @@ export const EXERCISE_CATALOG: readonly ExerciseDefinition[] = [
     framingHint: "坐姿或站姿均可，双肩完整入镜就行（正对或微侧身都可以）",
     startGuidance: "iron-shoulder-ready",
     steps: [
-      "自然站直或坐正静止 0.35 秒，完成肩膀基准高度校准",
-      "肩膀先猛地往上顶过上方目标线（双肩齐顶或单肩顶起均可）",
-      "顺势用力往下顶过下方蓝线完成 1 次铁山靠，连踩节奏做满 20 次",
+      "自然站直或坐正静止 0.35 秒，完成肩膀基准校准",
+      "肩膀先往上顶过上方目标线（双肩或右肩起势均可）",
+      "顺势向右侧微沉发力，把右肩往右顶进右侧蓝区 +1，连踩节奏做满 20 次",
     ],
     createTracker: () => new IronShoulderTracker(),
   },
@@ -218,6 +218,14 @@ export function getExerciseDefinition(id: ExerciseId): ExerciseDefinition {
     return EXERCISE_CATALOG[0]!;
   }
   return found;
+}
+
+export function getNextExerciseDefinition(id: ExerciseId): ExerciseDefinition {
+  const index = EXERCISE_CATALOG.findIndex((item) => item.id === id);
+  if (index < 0) {
+    return EXERCISE_CATALOG[0]!;
+  }
+  return EXERCISE_CATALOG[(index + 1) % EXERCISE_CATALOG.length]!;
 }
 
 export function resolveExerciseIdFromQuery(

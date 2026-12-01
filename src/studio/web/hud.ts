@@ -127,8 +127,11 @@ export function resolveExerciseVisualTone(
   }
 
   if (exerciseId === "iron-shoulder") {
-    if (phase === "drop-down") {
-      return "return";
+    if ((metrics?.wrongSide ?? 0) >= 1) {
+      return "warning";
+    }
+    if (phase === "strike-right") {
+      return (metrics?.rightProgress ?? 0) >= 0.8 ? "success" : "return";
     }
     if (phase === "pop-up" && (metrics?.upProgress ?? 0) >= 0.75) {
       return "success";
@@ -390,8 +393,14 @@ export function formatSessionGuidance(
       if (context.phase === "calibrating") {
         return dyn.ironShoulderCalibrating;
       }
-      if (context.phase === "drop-down") {
-        return dyn.ironShoulderDropDown;
+      if (
+        code === "iron-shoulder-wrong-side" ||
+        (context.metrics.wrongSide ?? 0) >= 1
+      ) {
+        return dyn.ironShoulderWrongSide;
+      }
+      if (context.phase === "strike-right") {
+        return dyn.ironShoulderStrikeRight;
       }
       const combo = Math.round(context.metrics.combo ?? 0);
       if (combo >= 3) {

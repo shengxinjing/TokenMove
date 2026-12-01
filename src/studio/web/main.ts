@@ -5,7 +5,10 @@ import {
   type CameraFacingMode,
   CameraStartError,
   type CameraSessionHandle,
+  normalizeCameraPermissionState,
+  queryCameraPermissionState,
   resolveEffectiveFacingMode,
+  shouldAutoStartOnExerciseSelect,
   startCamera,
 } from "./camera.js";
 import {
@@ -20,6 +23,7 @@ import {
   EXERCISE_CATALOG,
   type ExerciseDefinition,
   getExerciseDefinition,
+  getNextExerciseDefinition,
   resolveExerciseIdFromQuery,
 } from "./exercises/catalog.js";
 import type { ExerciseId } from "./exercises/types.js";
@@ -169,7 +173,9 @@ const repCountEl = mustGetElement<HTMLSpanElement>("rep-count");
 const repTargetEl = mustGetElement<HTMLSpanElement>("rep-target");
 const phaseBadgeEl = mustGetElement<HTMLSpanElement>("phase-badge");
 const progressFillEl = mustGetElement<HTMLDivElement>("progress-fill");
+const stageActionsEl = optionalGetElement<HTMLDivElement>("stage-actions");
 const startBtnEl = mustGetElement<HTMLButtonElement>("start-btn");
+const nextExerciseBtnEl = optionalGetElement<HTMLButtonElement>("next-exercise-btn");
 const cancelBtnEl = mustGetElement<HTMLButtonElement>("cancel-btn");
 const snoozeBtnEl = mustGetElement<HTMLButtonElement>("snooze-btn");
 const summaryCardEl = mustGetElement<HTMLDivElement>("summary-card");
@@ -205,6 +211,8 @@ let selectedExerciseId: ExerciseId = resolveExerciseIdFromQuery(
 );
 let cameraFacingMode: CameraFacingMode = "user";
 let cameraFlipInFlight = false;
+let cameraPermissionGranted = false;
+let pendingAutoStartAfterPreload = false;
 let wakeLockSentinel: WakeLockSentinel | null = null;
 let wakeLockRequestSeq = 0;
 let runToken = 0;
@@ -315,12 +323,46 @@ function getIdleStartButtonLabel(): string {
   if (daemonMode && activeBreakId === null) {
     return t("btn.startProactive");
   }
-  return t("btn.startVerify");
+  return cameraPermissionGranted ? t("btn.startReady") : t("btn.startVerify");
 }
 
 function updateStartButtonIdleLabel(): void {
   if (viewState === "idle" && preloadStatus === "ready") {
     startBtnEl.textContent = getIdleStartButtonLabel();
+  }
+}
+
+function setCameraPermissionGranted(granted: boolean): void {
+  if (cameraPermissionGranted === granted) {
+    return;
+  }
+  cameraPermissionGranted = granted;
+  if (!granted) {
+    pendingAutoStartAfterPreload = false;
+  }
+  updateStartButtonIdleLabel();
+  if (viewState === "idle" && preloadStatus === "ready" && !hasCustomIdleDesc) {
+    stageDescEl.textContent = buildIdleDescription();
+  }
+}
+
+async function initCameraPermissionTracking(): Promise<void> {
+  const result = await queryCameraPermissionState();
+  if (result.state === "granted") {
+    setCameraPermissionGranted(true);
+  } else if (result.state === "denied") {
+    setCameraPermissionGranted(false);
+  }
+  if (result.status) {
+    const status = result.status;
+    status.onchange = () => {
+      const nextState = normalizeCameraPermissionState(status.state);
+      if (nextState === "granted") {
+        setCameraPermissionGranted(true);
+      } else if (nextState === "denied" || nextState === "prompt") {
+        setCameraPermissionGranted(false);
+      }
+    };
   }
 }
 
@@ -467,6 +509,28 @@ function updateSnoozeButtonVisibility(): void {
   snoozeBtnEl.hidden = !canSnooze;
 }
 
+function updateNextExerciseButton(): void {
+  if (!nextExerciseBtnEl) {
+    return;
+  }
+  const showNext = viewState === "completed" && EXERCISE_CATALOG.length > 1;
+  nextExerciseBtnEl.hidden = !showNext;
+  nextExerciseBtnEl.disabled = snoozeInFlight || !showNext;
+  if (stageActionsEl) {
+    stageActionsEl.classList.toggle("has-next-action", showNext);
+  }
+  if (showNext) {
+    const nextDef = getNextExerciseDefinition(selectedExerciseId);
+    const nextLoc = getLocalizedExercise(nextDef.id);
+    nextExerciseBtnEl.textContent = t("btn.nextExercise", {
+      name: nextLoc.name,
+    });
+    nextExerciseBtnEl.title = t("btn.nextExerciseTitle", {
+      name: nextLoc.name,
+    });
+  }
+}
+
 function parseIntervalMinutes(raw: string): number | null {
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) {
@@ -608,10 +672,13 @@ function buildIdleDescription(detailMessage?: string): string {
     return detailMessage;
   }
   const loc = getLocalizedExercise(selectedExerciseId);
-  const baseDesc = t("stage.idleDesc", {
-    btn: getIdleStartButtonLabel(),
-    hint: loc.framingHint,
-  });
+  const baseDesc = t(
+    cameraPermissionGranted ? "stage.idleDescGranted" : "stage.idleDesc",
+    {
+      btn: getIdleStartButtonLabel(),
+      hint: loc.framingHint,
+    },
+  );
   const staleText = getStaleUrlNoticeText();
   return staleText !== null ? `${staleText} ${baseDesc}` : baseDesc;
 }
@@ -1311,6 +1378,9 @@ async function toggleCameraFacingMode(): Promise<void> {
       session.abort(performance.now());
     }
     cancelActiveAttempt(attemptIdForRun);
+    if (error instanceof CameraStartError && error.permissionDenied) {
+      setCameraPermissionGranted(false);
+    }
     const message =
       error instanceof CameraStartError
         ? error.message
@@ -1397,9 +1467,8 @@ function applyLocaleToUi(locale: Locale): void {
       name: loc.name,
     });
     startBtnEl.textContent = t("btn.restart");
-    if (exerciseSelectorHintEl) {
-      exerciseSelectorHintEl.textContent = t("selector.switchAnytime");
-    }
+    updateNextExerciseButton();
+    syncExerciseSelectorHint();
   } else {
     if (audioCoach.isVoiceEnabled()) {
       void audioCoach.prefetchExerciseAudio(selectedExerciseId, def.targetReps);
@@ -1481,11 +1550,18 @@ async function runInitialPreload(): Promise<void> {
     preloadProgress = { stage: "ready", progress: 1 };
     if (viewState === "idle") {
       setViewState("idle");
+      if (pendingAutoStartAfterPreload && !snoozeInFlight && !document.hidden) {
+        pendingAutoStartAfterPreload = false;
+        void beginSession();
+      }
+    } else {
+      pendingAutoStartAfterPreload = false;
     }
   } catch {
     if (seq !== preloadSeq) {
       return;
     }
+    pendingAutoStartAfterPreload = false;
     preloadStatus = "failed";
     if (viewState === "idle") {
       setViewState("idle");
@@ -1510,6 +1586,7 @@ function init(): void {
   renderScheduleControls();
   applyCameraFacingVisuals();
   void refreshCameraFlipAvailability();
+  void initCameraPermissionTracking();
 
   debugPanelEl.hidden = !debugEnabled;
   initAuthorModal();
@@ -1580,6 +1657,22 @@ function init(): void {
     void beginSession();
   });
 
+  nextExerciseBtnEl?.addEventListener("click", () => {
+    if (snoozeInFlight || viewState !== "completed") {
+      return;
+    }
+    pendingAutoStartAfterPreload = false;
+    const nextDef = getNextExerciseDefinition(selectedExerciseId);
+    selectedExerciseId = nextDef.id;
+    pendingIdleNotice = undefined;
+    renderExerciseSelector();
+    renderExerciseDetails(nextDef);
+    if (audioCoach.isVoiceEnabled()) {
+      void audioCoach.prefetchExerciseAudio(nextDef.id, nextDef.targetReps);
+    }
+    void beginSession();
+  });
+
   cancelBtnEl.addEventListener("click", () => {
     cancelActiveSession(t("msg.stoppedByUser"));
   });
@@ -1600,6 +1693,7 @@ function init(): void {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      pendingAutoStartAfterPreload = false;
       closeExerciseModal({ restoreFocus: false });
       releaseWakeLock();
       if (viewState === "preparing" || viewState === "active") {
@@ -1617,6 +1711,7 @@ function init(): void {
 
   const handleExit = () => {
     const wasBusy = viewState === "preparing" || viewState === "active";
+    pendingAutoStartAfterPreload = false;
     runToken += 1;
     abortActiveRun();
     stopMediaAndLoop();
@@ -1759,10 +1854,10 @@ function createExerciseIconSvg(id: ExerciseId): SVGSVGElement {
       break;
     case "iron-shoulder":
       svg.append(
-        svgEl("circle", { cx: "11", cy: "6.5", r: "2.3" }),
-        svgEl("path", { d: "M6.5 13l9-2.2M11 11.8v7.4" }),
-        svgEl("path", { d: "M18.5 9.5V4.5m0 0-2 2m2-2 2 2" }),
-        svgEl("path", { d: "M18.5 13.5v5m0 0-2-2m2 2 2-2" }),
+        svgEl("circle", { cx: "11.5", cy: "6.5", r: "2.3" }),
+        svgEl("path", { d: "M6 11.4l8.8 2.4M10.2 12.6L9 19.2" }),
+        svgEl("path", { d: "M15 13.8h5.5m0 0-2.2-2.2m2.2 2.2-2.2 2.2" }),
+        svgEl("path", { d: "M17.5 8.5V4.5m0 0-1.8 1.8m1.8-1.8 1.8 1.8" }),
       );
       break;
     case "kamehameha":
@@ -1918,7 +2013,8 @@ function renderExerciseSelector(): void {
         if (snoozeInFlight || viewState === "preparing") {
           return;
         }
-        if (item.id === selectedExerciseId) {
+        const isSameExercise = item.id === selectedExerciseId;
+        if (isSameExercise) {
           closeExerciseModal({ restoreFocus: false });
           return;
         }
@@ -1927,12 +2023,30 @@ function renderExerciseSelector(): void {
           closeExerciseModal({ restoreFocus: false });
           return;
         }
+        const autoStart = shouldAutoStartOnExerciseSelect({
+          viewState,
+          cameraPermissionGranted,
+          isSameExercise,
+        });
         selectedExerciseId = item.id;
         pendingIdleNotice = undefined;
         renderExerciseSelector();
         renderExerciseDetails(item);
-        setViewState("idle");
         closeExerciseModal({ restoreFocus: false });
+        if (autoStart && preloadStatus === "ready") {
+          pendingAutoStartAfterPreload = false;
+          void beginSession();
+          return;
+        }
+        if (autoStart && preloadStatus === "loading") {
+          // Unlock WebAudio synchronously inside this user click so auto-start
+          // right after preload keeps voice coaching and BGM enabled.
+          audioCoach.unlock();
+          pendingAutoStartAfterPreload = true;
+        } else {
+          pendingAutoStartAfterPreload = false;
+        }
+        setViewState("idle");
         if (audioCoach.isVoiceEnabled()) {
           void audioCoach.prefetchExerciseAudio(item.id, item.targetReps);
         }
@@ -2214,6 +2328,7 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
     pendingRetryIsManual = false;
   }
   updateSnoozeButtonVisibility();
+  updateNextExerciseButton();
   updateCameraFlipButton();
 
   switch (nextState) {
@@ -2259,7 +2374,9 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
       stageBadgeEl.dataset.tone = "sky";
       if (isPoseLandmarkerReady()) {
         stageTitleEl.textContent = t("stage.openingCameraTitle");
-        stageDescEl.textContent = t("stage.openingCameraDesc");
+        stageDescEl.textContent = cameraPermissionGranted
+          ? t("stage.openingCameraDescGranted")
+          : t("stage.openingCameraDesc");
       } else {
         stageTitleEl.textContent = t("stage.loadingTitle");
         stageDescEl.textContent = isStaticRuntime
@@ -2319,6 +2436,7 @@ async function beginSession(): Promise<void> {
     return;
   }
 
+  pendingAutoStartAfterPreload = false;
   abortActiveRun();
   stopMediaAndLoop();
   clearActiveSessionTracking();
@@ -2434,6 +2552,7 @@ async function beginSession(): Promise<void> {
       onTrackEnded: buildOnTrackEndedHandler(currentRun, attemptId),
     });
     runCamera = cam;
+    setCameraPermissionGranted(true);
     cameraFacingMode = resolveEffectiveFacingMode(cam.stream, cameraFacingMode);
     applyCameraFacingVisuals();
     updateCameraAspectFromVideo();
@@ -2549,6 +2668,9 @@ async function beginSession(): Promise<void> {
       }
       return;
     }
+    if (error instanceof CameraStartError && error.permissionDenied) {
+      setCameraPermissionGranted(false);
+    }
     const message =
       error instanceof CameraStartError
         ? error.message
@@ -2599,6 +2721,7 @@ function startSessionLoops(
           worldLandmarks,
           timestampMs: inferTimestampMs,
           aspectRatio,
+          mirrored: cameraFacingMode !== "environment",
         });
 
         fpsFrames += 1;
@@ -3043,9 +3166,13 @@ async function handleSnoozeClick(): Promise<void> {
       : null;
 
   snoozeInFlight = true;
+  pendingAutoStartAfterPreload = false;
   updateSelectorDisabled(true);
   snoozeBtnEl.disabled = true;
   startBtnEl.disabled = true;
+  if (nextExerciseBtnEl) {
+    nextExerciseBtnEl.disabled = true;
+  }
 
   const wasBusy = viewState === "preparing" || viewState === "active";
   clearActiveSessionTracking();
@@ -3160,11 +3287,13 @@ async function handleSnoozeClick(): Promise<void> {
     startBtnEl.disabled =
       busy || (viewState === "idle" && preloadStatus === "loading");
     updateSnoozeButtonVisibility();
+    updateNextExerciseButton();
   }
 }
 
 function cancelActiveSession(message: string): void {
   const wasBusy = viewState === "preparing" || viewState === "active";
+  pendingAutoStartAfterPreload = false;
   runToken += 1;
   abortActiveRun();
   stopMediaAndLoop();

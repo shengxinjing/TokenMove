@@ -69,7 +69,8 @@ export type GuidanceCode =
   | "air-shot-reload"
   | "iron-shoulder-ready"
   | "iron-shoulder-up"
-  | "iron-shoulder-down"
+  | "iron-shoulder-right"
+  | "iron-shoulder-wrong-side"
   | "iron-shoulder-combo"
   | "kamehameha-charge"
   | "kamehameha-charging"
@@ -85,6 +86,7 @@ export interface PoseFrame {
   worldLandmarks: readonly Landmark[] | null;
   timestampMs: number;
   aspectRatio: number;
+  mirrored?: boolean;
 }
 
 export type NeckSector = "L" | "R" | "U" | "D" | "UL" | "UR" | "DL" | "DR";

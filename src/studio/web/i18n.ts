@@ -247,10 +247,13 @@ export const UI_COPY = {
       "视频帧与骨骼关键点只留在当前浏览器内存，完成、取消、切走标签页或超时都会立刻停止摄像头轨道。",
 
     "btn.startVerify": "开始摄像头验证",
+    "btn.startReady": "开始动作",
     "btn.startProactive": "主动开始运动",
     "btn.loadingAssets": "资源加载中 {pct}%",
     "btn.retryPreload": "重新加载资源",
     "btn.restart": "重新开始",
+    "btn.nextExercise": "下一个动作 · {name}",
+    "btn.nextExerciseTitle": "切换到下一个动作：{name}",
     "btn.resume": "继续 / 重新开始",
     "btn.retry": "重试",
     "btn.cancel": "停止并释放摄像头",
@@ -311,6 +314,8 @@ export const UI_COPY = {
     "stage.idleTitle": "{name} · 准备开始",
     "stage.idleDesc":
       "点击「{btn}」后才会请求摄像头权限（仅视频，无音频）。{hint}。",
+    "stage.idleDescGranted":
+      "摄像头已授权，点击「{btn}」或直接点选其他动作即可立即开始。{hint}。",
     "stage.preloadBadge": "资源加载中",
     "stage.preloadTitle": "正在加载动作识别资源",
     "stage.preloadDescStatic":
@@ -327,6 +332,8 @@ export const UI_COPY = {
     "stage.openingCameraTitle": "正在打开摄像头",
     "stage.openingCameraDesc":
       "识别资源已就绪，请在浏览器弹窗中允许摄像头权限（仅视频，无音频）。",
+    "stage.openingCameraDescGranted":
+      "识别资源已就绪，正在直接打开摄像头（仅视频，无音频）。",
     "stage.demoCaption": "动作示范",
     "stage.demoIronShoulderAlt": "鸡哥铁山靠动作示范动画",
     "stage.loadingBadge": "准备中",
@@ -446,10 +453,13 @@ export const UI_COPY = {
       "Video frames and pose landmarks stay strictly in browser memory. Camera tracks stop immediately on completion, cancel, tab switch, or timeout.",
 
     "btn.startVerify": "Start Camera Check",
+    "btn.startReady": "Start Exercise",
     "btn.startProactive": "Start Exercise Now",
     "btn.loadingAssets": "Loading Assets {pct}%",
     "btn.retryPreload": "Reload Assets",
     "btn.restart": "Start Again",
+    "btn.nextExercise": "Next: {name}",
+    "btn.nextExerciseTitle": "Switch to next exercise: {name}",
     "btn.resume": "Resume / Restart",
     "btn.retry": "Retry",
     "btn.cancel": "Stop & Release Camera",
@@ -513,6 +523,8 @@ export const UI_COPY = {
     "stage.idleTitle": "{name} · Ready to Start",
     "stage.idleDesc":
       'Camera permission (video only, no audio) is requested only after clicking "{btn}". {hint}.',
+    "stage.idleDescGranted":
+      'Camera is already authorized. Click "{btn}" or pick another exercise to start right away. {hint}.',
     "stage.preloadBadge": "Loading Assets",
     "stage.preloadTitle": "Loading Pose Studio assets",
     "stage.preloadDescStatic":
@@ -529,6 +541,8 @@ export const UI_COPY = {
     "stage.openingCameraTitle": "Opening camera",
     "stage.openingCameraDesc":
       "Pose assets are ready. Allow camera access (video only, no audio) to start right away.",
+    "stage.openingCameraDescGranted":
+      "Pose assets are ready. Opening camera directly (video only, no audio).",
     "stage.demoCaption": "Demo",
     "stage.demoIronShoulderAlt": "Iron Shoulder rhythm demo animation",
     "stage.loadingBadge": "Loading",
@@ -663,10 +677,13 @@ export const UI_COPY = {
       "映像と骨格データはブラウザ内メモリのみで処理されます。完了・中止・タブ切替・タイムアウト時にカメラは即時停止します。",
 
     "btn.startVerify": "カメラ検証を開始",
+    "btn.startReady": "運動を始める",
     "btn.startProactive": "今すぐ運動を始める",
     "btn.loadingAssets": "リソース読込中 {pct}%",
     "btn.retryPreload": "リソースを再読込",
     "btn.restart": "もう一度始める",
+    "btn.nextExercise": "次の種目 · {name}",
+    "btn.nextExerciseTitle": "次の種目に切り替え：{name}",
     "btn.resume": "再開 / やり直す",
     "btn.retry": "再試行",
     "btn.cancel": "停止してカメラ解放",
@@ -730,6 +747,8 @@ export const UI_COPY = {
     "stage.idleTitle": "{name} · 開始準備完了",
     "stage.idleDesc":
       "「{btn}」を押した時だけカメラ権限（映像のみ・音声なし）を要求します。{hint}。",
+    "stage.idleDescGranted":
+      "カメラは許可済みです。「{btn}」を押すか別の種目を選ぶとすぐ開始できます。{hint}。",
     "stage.preloadBadge": "リソース読込中",
     "stage.preloadTitle": "姿勢認識リソースを読み込み中",
     "stage.preloadDescStatic":
@@ -746,6 +765,8 @@ export const UI_COPY = {
     "stage.openingCameraTitle": "カメラを起動中",
     "stage.openingCameraDesc":
       "認識リソースは準備完了です。ブラウザの許可ダイアログでカメラ（映像のみ・音声なし）を許可してください。",
+    "stage.openingCameraDescGranted":
+      "認識リソースは準備完了です。カメラ（映像のみ・音声なし）をそのまま起動しています。",
     "stage.demoCaption": "お手本",
     "stage.demoIronShoulderAlt": "鉄山靠リズムのお手本アニメーション",
     "stage.loadingBadge": "準備中",
@@ -880,10 +901,13 @@ export const UI_COPY = {
       "영상 프레임과 포즈 좌표는 브라우저 메모리에서만 처리됩니다. 완료·취소·탭 전환·시간 초과 시 카메라가 즉시 꺼집니다.",
 
     "btn.startVerify": "카메라 인증 시작",
+    "btn.startReady": "운동 시작",
     "btn.startProactive": "지금 바로 운동하기",
     "btn.loadingAssets": "리소스 로딩 중 {pct}%",
     "btn.retryPreload": "리소스 다시 불러오기",
     "btn.restart": "다시 시작",
+    "btn.nextExercise": "다음 운동 · {name}",
+    "btn.nextExerciseTitle": "다음 운동으로 전환: {name}",
     "btn.resume": "계속 / 다시 시작",
     "btn.retry": "다시 시도",
     "btn.cancel": "중지 및 카메라 해제",
@@ -947,6 +971,8 @@ export const UI_COPY = {
     "stage.idleTitle": "{name} · 시작 준비",
     "stage.idleDesc":
       '"{btn}"을 누른 후에만 카메라 권한(영상 전용, 오디오 없음)을 요청합니다. {hint}.',
+    "stage.idleDescGranted":
+      '카메라 권한이 이미 허용되어 있습니다. "{btn}"을 누르거나 다른 운동을 선택하면 바로 시작됩니다. {hint}.',
     "stage.preloadBadge": "리소스 로딩 중",
     "stage.preloadTitle": "포즈 인식 리소스 불러오는 중",
     "stage.preloadDescStatic":
@@ -963,6 +989,8 @@ export const UI_COPY = {
     "stage.openingCameraTitle": "카메라 여는 중",
     "stage.openingCameraDesc":
       "인식 리소스가 준비되었습니다. 브라우저 팝업에서 카메라 권한(영상 전용, 오디오 없음)을 허용하면 바로 시작됩니다.",
+    "stage.openingCameraDescGranted":
+      "인식 리소스가 준비되었습니다. 카메라(영상 전용, 오디오 없음)를 바로 열고 있습니다.",
     "stage.demoCaption": "시범",
     "stage.demoIronShoulderAlt": "철산고 리듬 시범 애니메이션",
     "stage.loadingBadge": "준비 중",

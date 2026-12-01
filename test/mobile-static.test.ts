@@ -6,12 +6,16 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   buildCameraConstraintCandidates,
+  isCameraPermissionDeniedError,
   isCameraSecureContext,
   mapCameraError,
+  queryCameraPermissionState,
   resolveEffectiveFacingMode,
+  shouldAutoStartOnExerciseSelect,
 } from "../src/studio/web/camera.js";
 import {
   EXERCISE_CATALOG,
+  getNextExerciseDefinition,
   resolveExerciseIdFromQuery,
 } from "../src/studio/web/exercises/catalog.js";
 import {
@@ -211,6 +215,8 @@ test("exportStaticStudio writes self-contained static bundle and Cloudflare _hea
   assert.match(html, /href="\.\/favicon\.png"/);
   assert.match(html, /id="mobile-game-switch-btn"/);
   assert.match(html, /id="exercise-modal"/);
+  assert.match(html, /id="stage-actions"/);
+  assert.match(html, /id="next-exercise-btn"/);
   assert.match(html, /href="\.\/styles\.css"/);
   assert.match(html, /src="\.\/app\/main\.js"/);
   assert.match(html, /src="\.\/images\/author-douyin-qr\.png"/);
@@ -344,4 +350,165 @@ test("resolveExerciseIdFromQuery resolves valid exercise IDs and falls back clea
   );
   assert.equal(resolveExerciseIdFromQuery(null), EXERCISE_CATALOG[0]!.id);
   assert.equal(resolveExerciseIdFromQuery(undefined), EXERCISE_CATALOG[0]!.id);
+});
+
+test("getNextExerciseDefinition advances through catalog and wraps around cleanly", () => {
+  assert.equal(
+    getNextExerciseDefinition(EXERCISE_CATALOG[0]!.id).id,
+    EXERCISE_CATALOG[1]!.id,
+  );
+  assert.equal(
+    getNextExerciseDefinition("air-shot").id,
+    "iron-shoulder",
+  );
+  assert.equal(
+    getNextExerciseDefinition(EXERCISE_CATALOG[EXERCISE_CATALOG.length - 1]!.id).id,
+    EXERCISE_CATALOG[0]!.id,
+  );
+});
+
+test("queryCameraPermissionState detects granted/denied/prompt and falls back cleanly", async () => {
+  const grantedStatus = { state: "granted", onchange: null };
+  const grantedResult = await queryCameraPermissionState({
+    permissions: {
+      query: async () => grantedStatus,
+    },
+  });
+  assert.equal(grantedResult.state, "granted");
+  assert.equal(grantedResult.status, grantedStatus);
+
+  const deniedResult = await queryCameraPermissionState({
+    permissions: {
+      query: async () => ({ state: "denied" }),
+    },
+    mediaDevices: {
+      enumerateDevices: async () => [
+        { kind: "videoinput", label: "Should Not Override Denied" },
+      ],
+    },
+  });
+  assert.equal(deniedResult.state, "denied");
+
+  const promptResult = await queryCameraPermissionState({
+    permissions: {
+      query: async () => ({ state: "prompt" }),
+    },
+  });
+  assert.equal(promptResult.state, "prompt");
+
+  const fallbackGranted = await queryCameraPermissionState({
+    permissions: {
+      query: async () => {
+        throw new TypeError("camera permission query unsupported");
+      },
+    },
+    mediaDevices: {
+      enumerateDevices: async () => [
+        { kind: "audioinput", label: "Built-in Mic" },
+        { kind: "videoinput", label: "FaceTime HD Camera" },
+      ],
+    },
+  });
+  assert.equal(fallbackGranted.state, "granted");
+  assert.equal(fallbackGranted.status, null);
+
+  const fallbackUnknown = await queryCameraPermissionState({
+    mediaDevices: {
+      enumerateDevices: async () => [{ kind: "videoinput", label: "" }],
+    },
+  });
+  assert.equal(fallbackUnknown.state, "unknown");
+
+  const missingNav = await queryCameraPermissionState(null);
+  assert.equal(missingNav.state, "unknown");
+  assert.equal(missingNav.status, null);
+});
+
+test("shouldAutoStartOnExerciseSelect and isCameraPermissionDeniedError gate 1-click exercise switching safely", () => {
+  assert.equal(isCameraPermissionDeniedError({ name: "NotAllowedError" }), true);
+  assert.equal(
+    isCameraPermissionDeniedError({ name: "PermissionDeniedError" }),
+    true,
+  );
+  assert.equal(isCameraPermissionDeniedError({ name: "NotFoundError" }), false);
+  assert.equal(isCameraPermissionDeniedError(null), false);
+
+  // Never auto-start when selecting the already-active exercise or while busy.
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "idle",
+      cameraPermissionGranted: true,
+      isSameExercise: true,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "preparing",
+      cameraPermissionGranted: true,
+      isSameExercise: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "active",
+      cameraPermissionGranted: true,
+      isSameExercise: false,
+    }),
+    false,
+  );
+
+  // First-time unauthorized visit stays on idle until user clicks Start.
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "idle",
+      cameraPermissionGranted: false,
+      isSameExercise: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "error",
+      cameraPermissionGranted: false,
+      isSameExercise: false,
+    }),
+    false,
+  );
+
+  // Once camera permission is granted (or right after completion), switching
+  // to another exercise starts immediately in 1 click.
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "idle",
+      cameraPermissionGranted: true,
+      isSameExercise: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "paused",
+      cameraPermissionGranted: true,
+      isSameExercise: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "error",
+      cameraPermissionGranted: true,
+      isSameExercise: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAutoStartOnExerciseSelect({
+      viewState: "completed",
+      cameraPermissionGranted: false,
+      isSameExercise: false,
+    }),
+    true,
+  );
 });

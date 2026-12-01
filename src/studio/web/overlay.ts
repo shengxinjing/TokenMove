@@ -2596,49 +2596,75 @@ function drawExerciseTargetZones(
         exercise.metrics.shoulderScale ??
         aspectDistance(leftShoulder, rightShoulder, aspectRatio),
     );
-    const baselineMidY = exercise.metrics.baselineMidY ?? shoulderMid.y;
-    const upTargetNormY =
-      exercise.metrics.upTargetY ?? baselineMidY - 0.11 * scale;
-    const downTargetNormY =
-      exercise.metrics.downTargetY ?? baselineMidY + 0.045 * scale;
+
+    const p0x = projectPoint({ x: 0, y: 0, z: 0, visibility: 1 }).x;
+    const p1x = projectPoint({ x: 1, y: 0, z: 0, visibility: 1 }).x;
+    const frameLeftX = Math.min(p0x, p1x);
+    const frameSpanW = Math.max(1, Math.abs(p1x - p0x));
+    const projectScreenX = (screenNormX: number): number =>
+      frameLeftX + screenNormX * frameSpanW;
 
     const lsPt = projectPoint(leftShoulder);
     const rsPt = projectPoint(rightShoulder);
-    const midPt = projectPoint({
-      x: shoulderMid.x,
-      y: shoulderMid.y,
-      z: 0,
-      visibility: 1,
-    });
+    const screenLeftPt = lsPt.x <= rsPt.x ? lsPt : rsPt;
+    const screenRightPt = lsPt.x <= rsPt.x ? rsPt : lsPt;
+    const liveMidX = (lsPt.x + rsPt.x) * 0.5;
     const shoulderPxW = Math.max(64, Math.abs(lsPt.x - rsPt.x));
 
-    const barW = clamp(shoulderPxW * 1.45, 118, Math.min(width * 0.62, 290));
+    const baselineMidY = exercise.metrics.baselineMidY ?? shoulderMid.y;
+    const upTargetNormY =
+      exercise.metrics.upTargetY ?? baselineMidY - 0.085 * scale;
+    const baseY = clamp(projectY(baselineMidY), 76, height - 76);
+    const rawUpY = projectY(upTargetNormY);
+    const minUpGap = isCompact ? 14 : 18;
+    const upY = clamp(Math.min(rawUpY, baseY - minUpGap), 52, height - 108);
+
+    const baseMidX =
+      typeof exercise.metrics.baselineMidScreenNormX === "number"
+        ? projectScreenX(exercise.metrics.baselineMidScreenNormX)
+        : liveMidX;
+    const baseRightEdgeX =
+      typeof exercise.metrics.baselineRightEdgeNormX === "number"
+        ? projectScreenX(exercise.metrics.baselineRightEdgeNormX)
+        : screenRightPt.x;
+    const rawRightTargetX =
+      typeof exercise.metrics.rightTargetScreenNormX === "number"
+        ? projectScreenX(exercise.metrics.rightTargetScreenNormX)
+        : baseRightEdgeX + Math.max(22, shoulderPxW * 0.24);
+
+    const barW = clamp(shoulderPxW * 1.25, 106, Math.min(width * 0.52, 240));
     const barCenterX = clamp(
-      midPt.x,
-      barW / 2 + 18,
-      Math.max(barW / 2 + 18, width - barW / 2 - 18),
+      baseMidX,
+      barW / 2 + 16,
+      Math.max(barW / 2 + 16, width - barW / 2 - 64),
     );
     const barLeft = barCenterX - barW / 2;
     const barH = isCompact ? 10 : 12;
 
-    const baseY = clamp(projectY(baselineMidY), 76, height - 76);
-    const rawUpY = projectY(upTargetNormY);
-    const rawDownY = projectY(downTargetNormY);
-    // Keep visual bars crisp and non-overlapping even on compact canvases.
-    const minHalfGap = isCompact ? 15 : 18;
-    const upY = clamp(Math.min(rawUpY, baseY - minHalfGap), 52, height - 110);
-    const downY = clamp(Math.max(rawDownY, baseY + minHalfGap), 96, height - 48);
+    const padW = isCompact ? 12 : 14;
+    const padH = clamp(shoulderPxW * 0.62, isCompact ? 58 : 70, 118);
+    const minRightOffset = isCompact ? 14 : 18;
+    const padX = clamp(
+      Math.max(rawRightTargetX, baseRightEdgeX + minRightOffset),
+      Math.min(width - 42, barCenterX + shoulderPxW * 0.45),
+      width - 26,
+    );
+    const padCenterY = clamp(baseY + padH * 0.12, 76 + padH * 0.5, height - 52 - padH * 0.5);
+    const padTop = padCenterY - padH / 2;
 
     const bumpElapsed =
       exerciseVisual && exerciseVisual.shoulderBumpAtMs > 0
         ? Math.max(0, nowMs - exerciseVisual.shoulderBumpAtMs)
         : -1;
-    const isBumpFlash = bumpElapsed >= 0 && bumpElapsed < 420;
-    const hitK = isBumpFlash ? bumpElapsed / 420 : 0;
+    const isBumpFlash = bumpElapsed >= 0 && bumpElapsed < 440;
+    const hitK = isBumpFlash ? bumpElapsed / 440 : 0;
     const isCalibrating = exercise.phase === "calibrating";
-    const wantsDown = exercise.phase === "drop-down";
+    const wantsRight = exercise.phase === "strike-right";
+    const isWrongLeft =
+      exercise.guidance === "iron-shoulder-wrong-side" ||
+      (exercise.metrics.wrongSide ?? 0) >= 1;
 
-    // 1. Center horizontal dashed baseline reference.
+    // 1. Calibrated shoulder baseline crosshair (horizontal height + subtle center anchor).
     ctx.save();
     ctx.setLineDash([5, 5]);
     ctx.lineWidth = isCalibrating ? 2.2 : 1.3;
@@ -2646,14 +2672,16 @@ function drawExerciseTargetZones(
       ? "rgba(56, 189, 248, 0.9)"
       : "rgba(226, 232, 240, 0.32)";
     ctx.beginPath();
-    ctx.moveTo(barLeft - 8, baseY);
-    ctx.lineTo(barLeft + barW + 8, baseY);
+    ctx.moveTo(barLeft - 6, baseY);
+    ctx.lineTo(Math.min(padX - 8, barLeft + barW + 8), baseY);
+    ctx.moveTo(barCenterX, upY + barH * 0.5 + 4);
+    ctx.lineTo(barCenterX, Math.min(height - 46, baseY + padH * 0.45));
     ctx.stroke();
     ctx.restore();
 
-    // 2. Upper target bar ("↑ 往上顶"): active amber in stage 1, mint check when peaked.
-    const upActive = !isCalibrating && !wantsDown;
-    const upReached = !isCalibrating && wantsDown;
+    // 2. Upper target bar ("↑ 往上顶"): active amber in Stage 1, mint check once popped up.
+    const upActive = !isCalibrating && !wantsRight;
+    const upReached = !isCalibrating && wantsRight;
     ctx.save();
     const upStroke = upReached
       ? "#2EE6A6"
@@ -2688,54 +2716,57 @@ function drawExerciseTargetZones(
       );
     }
 
-    // 3. Lower target bar ("↓ 往下顶"): standby until UP peaked, then active glowing target + recoil on hit!
-    const downRecoil = isBumpFlash ? Math.sin(hitK * Math.PI) * 12 : 0;
-    const drawDownY = downY + downRecoil;
-    const downActive = !isCalibrating && wantsDown;
+    // 3. Right-side Iron Shoulder impact pad ("→ 往右顶"): standby in Stage 1, glowing target in Stage 2 + rightward recoil on hit!
+    const rightRecoil = isBumpFlash ? Math.sin(hitK * Math.PI) * 12 : 0;
+    const drawPadX = Math.min(width - padW - 6, padX + rightRecoil);
+    const padCenterX = drawPadX + padW * 0.5;
+    const rightActive = !isCalibrating && wantsRight;
     ctx.save();
-    const downStroke = isBumpFlash
+    const padStroke = isBumpFlash
       ? "#2EE6A6"
-      : downActive
+      : rightActive
         ? "#38BDF8"
         : "rgba(148, 163, 184, 0.42)";
-    if (downActive) {
-      ctx.shadowColor = "rgba(56, 189, 248, 0.78)";
-      ctx.shadowBlur = 11 + pulse * 6;
+    if (rightActive || isWrongLeft) {
+      ctx.shadowColor = isWrongLeft
+        ? "rgba(255, 107, 74, 0.8)"
+        : "rgba(56, 189, 248, 0.82)";
+      ctx.shadowBlur = 12 + pulse * 7;
     }
-    drawRoundedRectPath(ctx, barLeft, drawDownY - barH / 2, barW, barH, 999);
+    drawRoundedRectPath(ctx, drawPadX, padTop, padW, padH, 999);
     ctx.fillStyle = isBumpFlash
-      ? "rgba(46, 230, 166, 0.44)"
-      : downActive
-        ? "rgba(56, 189, 248, 0.28)"
+      ? "rgba(46, 230, 166, 0.46)"
+      : rightActive
+        ? "rgba(56, 189, 248, 0.3)"
         : "rgba(15, 23, 42, 0.52)";
     ctx.fill();
-    ctx.lineWidth = isBumpFlash ? 3 : downActive ? 2.4 : 1.5;
-    ctx.strokeStyle = downStroke;
+    ctx.lineWidth = isBumpFlash ? 3 : rightActive ? 2.4 : 1.5;
+    ctx.strokeStyle = padStroke;
     ctx.stroke();
 
-    // Impact shockwave + spark rays + bouncing mini basketball on DOWN hit!
+    // Rightward impact shockwave + sparks + launching basketball on hit!
     if (isBumpFlash) {
       const alpha = Math.max(0, 1 - hitK);
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.beginPath();
-      ctx.arc(barCenterX, drawDownY, 16 + hitK * 48, 0, Math.PI * 2);
+      ctx.arc(padCenterX, padCenterY, 16 + hitK * 48, 0, Math.PI * 2);
       ctx.lineWidth = 3.5 * (1 - hitK * 0.6);
       ctx.strokeStyle = "#FFB84D";
       ctx.stroke();
 
       for (let i = 0; i < 8; i += 1) {
-        const ang = (i / 8) * Math.PI * 2 + 0.3;
-        const r1 = 14 + hitK * 14;
+        const ang = -Math.PI * 0.65 + (i / 7) * Math.PI * 1.3;
+        const r1 = 12 + hitK * 14;
         const r2 = 24 + hitK * 42;
         ctx.beginPath();
         ctx.moveTo(
-          barCenterX + Math.cos(ang) * r1,
-          drawDownY + Math.sin(ang) * r1,
+          padCenterX + Math.cos(ang) * r1,
+          padCenterY + Math.sin(ang) * r1,
         );
         ctx.lineTo(
-          barCenterX + Math.cos(ang) * r2,
-          drawDownY + Math.sin(ang) * r2,
+          padCenterX + Math.cos(ang) * r2,
+          padCenterY + Math.sin(ang) * r2,
         );
         ctx.strokeStyle = i % 2 === 0 ? "#2EE6A6" : "#FF6B4A";
         ctx.lineWidth = 2.4;
@@ -2744,8 +2775,8 @@ function drawExerciseTargetZones(
 
       drawCartoonBasketball(
         ctx,
-        barCenterX + 26 + hitK * 24,
-        drawDownY - 22 - Math.sin(hitK * Math.PI) * 32,
+        Math.min(width - 14, padCenterX + 12 + hitK * 28),
+        padCenterY - 18 - Math.sin(hitK * Math.PI) * 30,
         10,
         hitK * Math.PI * 4,
       );
@@ -2756,30 +2787,56 @@ function drawExerciseTargetZones(
     if (!isCalibrating) {
       drawGuideLineTag(
         ctx,
-        barLeft,
-        drawDownY + barH / 2 + 14,
-        ocIron.ironShoulderPadDown,
+        drawPadX + padW,
+        padTop - 12,
+        ocIron.ironShoulderPadRight,
         isBumpFlash
           ? "#2EE6A6"
-          : downActive
+          : rightActive
             ? "#38BDF8"
             : "rgba(226, 232, 240, 0.72)",
         width,
-        "left",
+        "right",
       );
 
-      // Vertical direction cue arrow beside the bars
-      const arrowX = clamp(barLeft + barW + 18, 22, width - 22);
-      const arrowY = wantsDown
-        ? (baseY + downY) * 0.5 + pulse * 4
-        : (baseY + upY) * 0.5 - pulse * 4;
-      drawMiniArrow(
-        ctx,
-        arrowX,
-        arrowY,
-        wantsDown ? "down" : "up",
-        wantsDown ? "#38BDF8" : "#FFB84D",
-      );
+      if (wantsRight) {
+        // Right-down arrow guiding the user's right shoulder straight into the right impact pad.
+        const arrowStartX = clamp(
+          (screenRightPt.x + drawPadX) * 0.5 + pulse * 4,
+          barCenterX + 18,
+          drawPadX - 10,
+        );
+        const arrowStartY = clamp(
+          (screenRightPt.y + padCenterY) * 0.5 + pulse * 2,
+          upY + 18,
+          padTop + padH - 12,
+        );
+        drawMiniArrow(
+          ctx,
+          arrowStartX,
+          arrowStartY,
+          "down-right",
+          isWrongLeft ? "#FF6B4A" : "#38BDF8",
+        );
+      } else {
+        // Upward cue arrow beside the top bar during Stage 1.
+        const arrowX = clamp(barLeft + barW + 16, 22, drawPadX - 12);
+        const arrowY = (baseY + upY) * 0.5 - pulse * 4;
+        drawMiniArrow(ctx, arrowX, arrowY, "up", "#FFB84D");
+      }
+
+      // Highlight wrong-way leftward shift with a clear right-pointing cue.
+      if (isWrongLeft) {
+        drawGuideLineTag(
+          ctx,
+          clamp(screenLeftPt.x - 10, 14, width * 0.52),
+          clamp(screenLeftPt.y - 24, 58, height - 60),
+          ocIron.ironShoulderWrongLeft,
+          "#FF6B4A",
+          width,
+          "left",
+        );
+      }
     }
 
     return;
@@ -3506,8 +3563,18 @@ function getExerciseStepSpec(exercise: ExerciseOverlayContext): ExerciseStepSpec
     if (exercise.phase === "calibrating") {
       return { labels, activeIndex: 0, badgeText: b.sitCalibrate };
     }
-    if (exercise.phase === "drop-down") {
-      return { labels, activeIndex: 2, badgeText: b.ironShoulderDown };
+    if (
+      exercise.guidance === "iron-shoulder-wrong-side" ||
+      (exercise.metrics.wrongSide ?? 0) >= 1
+    ) {
+      return {
+        labels,
+        activeIndex: exercise.phase === "strike-right" ? 2 : 1,
+        badgeText: b.ironShoulderWrongSide,
+      };
+    }
+    if (exercise.phase === "strike-right") {
+      return { labels, activeIndex: 2, badgeText: b.ironShoulderRight };
     }
     return {
       labels,
@@ -4766,52 +4833,85 @@ function drawVirtualIronShoulderFigure(
   pulse: number,
   nowMs: number,
 ): void {
+  const figCx = cx - stageW * 0.06;
   const headR = Math.min(stageW, stageH) * 0.11;
-  const headY = stageY + stageH * 0.22;
-  const baseShoulderY = headY + headR + 11;
+  const baseHeadY = stageY + stageH * 0.24;
+  const baseShoulderY = baseHeadY + headR + 10;
   const hipY = stageY + stageH * 0.86;
-  const shoulderHalfW = stageW * 0.23;
+  const shoulderHalfW = stageW * 0.22;
   const upBarY = baseShoulderY - 9;
-  const downBarY = baseShoulderY + 7;
+  const padX = figCx + shoulderHalfW + 12;
+  const padTop = baseShoulderY - 8;
+  const padH = 26;
 
   const isCalibrating =
     exercise.phase === "calibrating" || exercise.phase === "framing";
-  const wantsDown = exercise.phase === "drop-down";
-  const liveMidLift = clamp(exercise.metrics.midLift ?? 0, -0.22, 0.24);
-  const liveTilt = clamp(exercise.metrics.shoulderTiltNorm ?? 0, -0.25, 0.25);
+  const wantsRight = exercise.phase === "strike-right";
+  const isWrongLeft =
+    exercise.guidance === "iron-shoulder-wrong-side" ||
+    (exercise.metrics.wrongSide ?? 0) >= 1;
 
-  const cycleWave = Math.sin(nowMs / 240);
+  const liveMidLift = clamp(exercise.metrics.midLift ?? 0, -0.18, 0.24);
+  const liveRightShift = clamp(exercise.metrics.rightShift ?? 0, -0.22, 0.28);
+  const liveRightTilt = clamp(exercise.metrics.rightTilt ?? 0, -0.22, 0.28);
+
+  // Demo cycle: 0..0.38 pop UP, 0.38..0.82 lean clockwise & strike RIGHT, 0.82..1.0 recover
+  const cycle = ((nowMs % 1500) / 1500);
+  const demoUp =
+    cycle < 0.38 ? Math.sin((cycle / 0.38) * Math.PI) : 0;
+  const demoRight =
+    cycle >= 0.34 && cycle < 0.86
+      ? Math.sin(((cycle - 0.34) / 0.52) * Math.PI)
+      : 0;
+
+  const hasLiveMotion =
+    Math.abs(liveMidLift) > 0.03 ||
+    Math.abs(liveRightShift) > 0.03 ||
+    Math.abs(liveRightTilt) > 0.03;
+
   const verticalOffsetPx = isCalibrating
     ? 0
-    : Math.abs(liveMidLift) > 0.03
-      ? -liveMidLift * 54
-      : -cycleWave * 7.5;
+    : hasLiveMotion
+      ? -liveMidLift * 46
+      : -demoUp * 7.5 + demoRight * 1.5;
+  const shiftRightPx = isCalibrating
+    ? 0
+    : hasLiveMotion
+      ? liveRightShift * 34
+      : demoRight * 9.5;
+  // Positive tiltPx pushes screen-right shoulder lower and screen-left higher (clockwise lean)
   const tiltPx = isCalibrating
     ? 0
-    : Math.abs(liveTilt) > 0.03
-      ? liveTilt * 22
-      : Math.max(0, cycleWave) * 3.5;
+    : hasLiveMotion
+      ? liveRightTilt * 20
+      : demoRight * 5.2;
 
-  const shoulderY = clamp(baseShoulderY + verticalOffsetPx, upBarY - 3, downBarY + 3);
+  const shoulderY = clamp(baseShoulderY + verticalOffsetPx, upBarY - 2, baseShoulderY + 8);
+  const torsoTopX = figCx + shiftRightPx;
+  const headX = figCx + shiftRightPx * 1.05;
+  const headY = baseHeadY + verticalOffsetPx * 0.45 + Math.max(0, tiltPx) * 0.2;
 
   ctx.save();
-  // 1. Mini horizontal UP and DOWN target bars.
-  const barHalfW = stageW * 0.34;
-  drawRoundedRectPath(ctx, cx - barHalfW, upBarY - 2, barHalfW * 2, 4, 2);
-  ctx.fillStyle = wantsDown
-    ? "rgba(46, 230, 166, 0.4)"
+  // 1. Mini horizontal UP bar above shoulders.
+  const barHalfW = stageW * 0.28;
+  drawRoundedRectPath(ctx, figCx - barHalfW, upBarY - 2, barHalfW * 2, 4, 2);
+  ctx.fillStyle = wantsRight
+    ? "rgba(46, 230, 166, 0.48)"
     : !isCalibrating
-      ? "rgba(255, 184, 77, 0.42)"
+      ? "rgba(255, 184, 77, 0.48)"
       : "rgba(148, 163, 184, 0.25)";
   ctx.fill();
 
-  drawRoundedRectPath(ctx, cx - barHalfW, downBarY - 2, barHalfW * 2, 4, 2);
-  ctx.fillStyle = wantsDown
-    ? "rgba(56, 189, 248, 0.45)"
-    : "rgba(148, 163, 184, 0.25)";
+  // 2. Mini vertical RIGHT impact pad on screen-right.
+  drawRoundedRectPath(ctx, padX, padTop, 5, padH, 2.5);
+  ctx.fillStyle = isWrongLeft
+    ? "rgba(255, 107, 74, 0.65)"
+    : wantsRight
+      ? "rgba(56, 189, 248, 0.62)"
+      : "rgba(148, 163, 184, 0.28)";
   ctx.fill();
 
-  // 2. Stick figure with bold vertical-popping shoulder bar.
+  // 3. Stick figure popping UP then driving right shoulder RIGHT into the blue pad.
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.strokeStyle = palette.stroke;
@@ -4819,33 +4919,48 @@ function drawVirtualIronShoulderFigure(
   ctx.lineWidth = 2.1;
 
   ctx.beginPath();
-  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+  ctx.arc(headX, headY, headR, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(cx, headY + headR);
-  ctx.lineTo(cx, hipY);
+  ctx.moveTo(torsoTopX, headY + headR);
+  ctx.lineTo(figCx, hipY);
   ctx.stroke();
 
-  // Bold popping shoulder bar (supports subtle angled pop)
+  // Bold shoulder bar: left end lifts slightly, right end thrusts RIGHT & down-right.
   ctx.beginPath();
-  ctx.moveTo(cx - shoulderHalfW, shoulderY - tiltPx);
-  ctx.lineTo(cx + shoulderHalfW, shoulderY + tiltPx);
+  ctx.moveTo(torsoTopX - shoulderHalfW, shoulderY - tiltPx * 0.85);
+  ctx.lineTo(torsoTopX + shoulderHalfW, shoulderY + tiltPx);
   ctx.lineWidth = 3.6;
-  ctx.strokeStyle =
-    tone === "success" ? "#2EE6A6" : wantsDown ? "#38BDF8" : "#FFB84D";
+  ctx.strokeStyle = isWrongLeft
+    ? "#FF6B4A"
+    : tone === "success"
+      ? "#2EE6A6"
+      : wantsRight
+        ? "#38BDF8"
+        : "#FFB84D";
   ctx.stroke();
 
-  // Directional vertical arrow cue
+  // Directional arrow cue: up in Stage 1, down-right into the right pad in Stage 2.
   if (!isCalibrating) {
-    drawMiniArrow(
-      ctx,
-      cx + barHalfW + 7,
-      wantsDown ? downBarY + pulse * 2 : upBarY - pulse * 2,
-      wantsDown ? "down" : "up",
-      wantsDown ? "#38BDF8" : "#FFB84D",
-    );
+    if (wantsRight) {
+      drawMiniArrow(
+        ctx,
+        padX - 5 + pulse * 2,
+        baseShoulderY + 4 + pulse,
+        "down-right",
+        isWrongLeft ? "#FF6B4A" : "#38BDF8",
+      );
+    } else {
+      drawMiniArrow(
+        ctx,
+        figCx + barHalfW + 6,
+        upBarY - pulse * 2,
+        "up",
+        "#FFB84D",
+      );
+    }
   }
   ctx.restore();
 }
@@ -5143,21 +5258,35 @@ function drawMiniArrow(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  direction: "up" | "down",
+  direction: "up" | "down" | "right" | "down-right",
   color: string,
 ): void {
-  const sign = direction === "up" ? 1 : -1;
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.8;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.beginPath();
-  ctx.moveTo(x, y + sign * 5);
-  ctx.lineTo(x, y - sign * 5);
-  ctx.moveTo(x - 3.5, y - sign * 1.5);
-  ctx.lineTo(x, y - sign * 5);
-  ctx.lineTo(x + 3.5, y - sign * 1.5);
+  if (direction === "right") {
+    ctx.moveTo(x - 5, y);
+    ctx.lineTo(x + 5, y);
+    ctx.moveTo(x + 1.5, y - 3.5);
+    ctx.lineTo(x + 5, y);
+    ctx.lineTo(x + 1.5, y + 3.5);
+  } else if (direction === "down-right") {
+    ctx.moveTo(x - 4, y - 3.5);
+    ctx.lineTo(x + 4.5, y + 3.5);
+    ctx.moveTo(x + 0.5, y + 4);
+    ctx.lineTo(x + 4.5, y + 3.5);
+    ctx.lineTo(x + 4, y - 0.5);
+  } else {
+    const sign = direction === "up" ? 1 : -1;
+    ctx.moveTo(x, y + sign * 5);
+    ctx.lineTo(x, y - sign * 5);
+    ctx.moveTo(x - 3.5, y - sign * 1.5);
+    ctx.lineTo(x, y - sign * 5);
+    ctx.lineTo(x + 3.5, y - sign * 1.5);
+  }
   ctx.stroke();
   ctx.restore();
 }
