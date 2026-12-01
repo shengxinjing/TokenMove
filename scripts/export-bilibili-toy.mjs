@@ -75,6 +75,103 @@ const STORE_EXTENSIONS = new Set([
 const CONTENT_HASH_BASENAME_RE =
   /[-._][A-Za-z0-9_-]*[0-9_-][A-Za-z0-9_-]*\.(?:js|css)$/;
 
+// Dead exercises excluded from Bilibili Toy (never in EXERCISE_CATALOG).
+export const BILIBILI_EXCLUDED_JS_FILES = new Set([
+  "exercises/kamehameha.js",
+  "exercises/ultraman-beam.js",
+]);
+
+export const BILIBILI_EXCLUDED_AUDIO_BASENAMES = new Set([
+  "start-kamehameha.mp3",
+  "start-ultraman-beam.mp3",
+]);
+
+const MODERATION_SCAN_EXTENSIONS = new Set([
+  ".html",
+  ".htm",
+  ".css",
+  ".js",
+  ".json",
+  ".svg",
+  ".md",
+]);
+
+// Content-moderation rules enforced across all exported non-vendor text files.
+export const BILIBILI_FORBIDDEN_CONTENT_RULES = [
+  {
+    label: "CN off-platform social keyword",
+    pattern: /抖音|小红书|快手|微信|微博/,
+  },
+  {
+    label: "off-platform social brand keyword",
+    pattern: /\b(?:douyin|xiaohongshu|youtube|twitter|github|wechat|weibo|kuaishou)\b/i,
+  },
+  {
+    label: "unused author-modal platform label",
+    pattern: /B\s*站（哔哩哔哩）/,
+  },
+  {
+    label: "author handle or nickname",
+    pattern: /itdasheng|shengxinjing|花果山大圣|\bDasheng\b/i,
+  },
+  {
+    label: "QR diversion keyword",
+    pattern: /二维码|扫码/,
+  },
+  {
+    label: "off-platform social URL",
+    pattern: /xiaohongshu\.com|github\.com|youtube\.com|space\.bilibili\.com/i,
+  },
+  {
+    label: "unused anime/tokusatsu CN copy",
+    pattern:
+      /龟派气功|龟~派~气~功|气功波|奥特曼|斯派修姆|光之巨人|彩色计时器|你相信光吗|中二蓄力|释放中二之魂/,
+  },
+  {
+    label: "unused anime/tokusatsu JA copy",
+    pattern: /かめはめ波|スペシウム|光の巨人|カラータイマー/,
+  },
+  {
+    label: "unused anime/tokusatsu KO copy",
+    pattern: /에네르기파|울트라맨|스페시움|빛의 거인|컬러 타이머/,
+  },
+  {
+    label: "unused anime/tokusatsu EN display copy",
+    pattern: /\b(?:Spacium|Color Timer|Hero of Light)\b/i,
+  },
+  {
+    label: "celebrity/meme nickname",
+    pattern: /鸡哥|\bJige\b/i,
+  },
+  {
+    label: "sensitive punch-bag wording",
+    pattern: /打拳/,
+  },
+  {
+    label: "sensitive unused phase wording",
+    pattern: /必杀/,
+  },
+];
+
+const STRICT_COPY_MODULE_BASENAMES = new Set([
+  "author-modal.js",
+  "i18n.js",
+  "i18n-exercises.js",
+  "i18n-hud.js",
+  "voice-clips.js",
+]);
+
+const STRICT_COPY_MODULE_RULES = [
+  {
+    label: "unused IP identifier in copy/voice module",
+    pattern: /kamehameha|ultraman/i,
+  },
+  {
+    label: "unused author/off-platform key in copy/voice module",
+    pattern: /douyin|xiaohongshu|author\./i,
+  },
+];
+
 function buildCrc32Table() {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i += 1) {
@@ -157,10 +254,249 @@ function replaceExactlyOnce(source, pattern, replacement, label) {
   const matches = source.match(pattern);
   if (!matches || matches.length !== 1) {
     throw new Error(
-      `Expected exactly 1 match for ${label} in index.html, found ${matches ? matches.length : 0}`,
+      `Expected exactly 1 match for ${label}, found ${matches ? matches.length : 0}`,
     );
   }
   return source.replace(pattern, replacement);
+}
+
+function replaceExactCount(source, pattern, replacement, expectedCount, label) {
+  const matches = source.match(pattern);
+  const actualCount = matches ? matches.length : 0;
+  if (actualCount !== expectedCount) {
+    throw new Error(
+      `Expected ${expectedCount} matches for ${label}, found ${actualCount}`,
+    );
+  }
+  return source.replace(pattern, replacement);
+}
+
+function removeMatchingLines(source, linePattern, minCount, label) {
+  const matches = source.match(linePattern);
+  const actualCount = matches ? matches.length : 0;
+  if (actualCount < minCount) {
+    throw new Error(
+      `Expected at least ${minCount} matching lines for ${label}, found ${actualCount}`,
+    );
+  }
+  return source.replace(linePattern, "");
+}
+
+function findMatchingBraceEnd(source, openBraceIndex) {
+  let depth = 0;
+  let quote = null;
+  for (let i = openBraceIndex; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote !== null) {
+      if (ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function removeJsObjectBlocks(source, startPattern, expectedCount, label) {
+  let result = source;
+  let removed = 0;
+  while (true) {
+    startPattern.lastIndex = 0;
+    const match = startPattern.exec(result);
+    if (!match) {
+      break;
+    }
+    const openBraceIndex = result.indexOf("{", match.index);
+    if (openBraceIndex < 0) {
+      throw new Error(`Missing opening brace while removing ${label}`);
+    }
+    const closeBraceIndex = findMatchingBraceEnd(result, openBraceIndex);
+    if (closeBraceIndex < 0) {
+      throw new Error(`Unbalanced brace while removing ${label}`);
+    }
+    let cutEnd = closeBraceIndex + 1;
+    if (result[cutEnd] === ",") {
+      cutEnd += 1;
+    }
+    if (result[cutEnd] === "\r" && result[cutEnd + 1] === "\n") {
+      cutEnd += 2;
+    } else if (result[cutEnd] === "\n") {
+      cutEnd += 1;
+    }
+    result = result.slice(0, match.index) + result.slice(cutEnd);
+    removed += 1;
+  }
+  if (removed !== expectedCount) {
+    throw new Error(
+      `Expected ${expectedCount} object blocks for ${label}, removed ${removed}`,
+    );
+  }
+  return result;
+}
+
+export function transformCssForBilibiliToy(rawCss) {
+  // Remove unused Author social links, Douyin QR, and QR lightbox rules while
+  // preserving .author-icon-close (shared by #exercise-modal-close).
+  return replaceExactlyOnce(
+    rawCss,
+    /\.author-links-grid\s*\{[\s\S]*?@media\s*\(max-width:\s*520px\)\s*\{\s*\.author-links-grid\s*\{[\s\S]*?\}\s*\.author-link-span-full\s*\{[\s\S]*?\}\s*\}\r?\n?/,
+    "",
+    "unused author social/QR CSS block",
+  );
+}
+
+export function transformLogoSvgForBilibiliToy(rawSvg) {
+  return replaceExactlyOnce(
+    rawSvg,
+    /aria-label="TokenMove Jige Icon"/g,
+    'aria-label="TokenMove Icon"',
+    "logo.svg aria-label",
+  );
+}
+
+export function sanitizeJsForBilibiliToy(relPosix, source) {
+  switch (relPosix) {
+    case "author-modal.js":
+      // Author modal DOM is stripped for Bilibili Toy; export a clean no-op
+      // stub so off-platform handles and copy-ID references are never bundled.
+      return "export function initAuthorModal() {}\n";
+
+    case "i18n.js": {
+      let out = source;
+      out = removeMatchingLines(
+        out,
+        /^[ \t]*"(?:topbar\.author(?:Title)?|author\.[^"]+)":[^\r\n]*\r?\n/gm,
+        60,
+        "i18n.js unused author copy",
+      );
+      out = replaceExactlyOnce(
+        out,
+        /"stage\.demoIronShoulderAlt":\s*"鸡哥铁山靠动作示范动画"/g,
+        '"stage.demoIronShoulderAlt": "铁山靠动作示范动画"',
+        "i18n.js demoIronShoulderAlt",
+      );
+      out = replaceExactCount(
+        out,
+        /HTTPS(?:（https:\/\/）| \(https:\/\/\)|\(https:\/\/\))/g,
+        "HTTPS",
+        4,
+        "i18n.js camera.insecure https:// scheme",
+      );
+      return out;
+    }
+
+    case "i18n-exercises.js": {
+      let out = source;
+      out = removeJsObjectBlocks(
+        out,
+        /^[ \t]*(?:kamehameha|"ultraman-beam"):\s*\{/m,
+        8,
+        "i18n-exercises.js unused kamehameha/ultraman-beam copy blocks",
+      );
+      out = removeMatchingLines(
+        out,
+        /^[ \t]*(?:kamehameha|ultraman)[A-Za-z0-9_]*:[^\r\n]*\r?\n/gm,
+        64,
+        "i18n-exercises.js unused overlay copy lines",
+      );
+      return out;
+    }
+
+    case "i18n-hud.js": {
+      let out = source;
+      out = removeMatchingLines(
+        out,
+        /^[ \t]*"(?:kamehameha|ultraman)-[^"]+":[^\r\n]*\r?\n/gm,
+        32,
+        "i18n-hud.js unused guidance lines",
+      );
+      out = removeMatchingLines(
+        out,
+        /^[ \t]*(?:charging|charged|crossing|firing|cooldown):[^\r\n]*\r?\n/gm,
+        20,
+        "i18n-hud.js unused phase lines",
+      );
+      out = removeMatchingLines(
+        out,
+        /^[ \t]*(?:kamehameha|ultraman)[A-Za-z0-9_]*:[^\r\n]*\r?\n/gm,
+        36,
+        "i18n-hud.js unused dynamic HUD copy lines",
+      );
+      return out;
+    }
+
+    case "voice-clips.js": {
+      let out = source;
+      out = removeJsObjectBlocks(
+        out,
+        /^[ \t]*\{\r?\n[ \t]*id:\s*"(?:start-kamehameha|start-ultraman-beam)",/m,
+        2,
+        "voice-clips.js unused clip definitions",
+      );
+      out = removeMatchingLines(
+        out,
+        /^[ \t]*"start-(?:kamehameha|ultraman-beam)":[^\r\n]*\r?\n/gm,
+        6,
+        "voice-clips.js unused localized voice scripts",
+      );
+      out = replaceExactCount(
+        out,
+        /^[ \t]*case\s+"(?:kamehameha|ultraman-beam)":\r?\n[ \t]*return\s+"start-(?:kamehameha|ultraman-beam)";\r?\n/gm,
+        "",
+        2,
+        "voice-clips.js unused getStartClipId cases",
+      );
+      out = replaceExactlyOnce(
+        out,
+        /"开始虚拟沙袋打拳/g,
+        '"开始虚拟沙袋出拳',
+        "voice-clips.js start-punch-bag wording",
+      );
+      // Offline TTS generation prompts are unused at runtime in Bilibili Toy.
+      out = replaceExactCount(
+        out,
+        /^(const (?:START|CHEER|COMPLETE)_CONTEXT = )".*";$/gm,
+        '$1"";',
+        3,
+        "voice-clips.js offline zh TTS contexts",
+      );
+      out = replaceExactCount(
+        out,
+        /^([ \t]*(?:start|cheer|complete):\s*)".*",$/gm,
+        '$1"",',
+        9,
+        "voice-clips.js offline localized TTS contexts",
+      );
+      return out;
+    }
+
+    case "overlay.js":
+      return removeMatchingLines(
+        source,
+        /^[ \t]*\/\/[^\r\n]*(?:Kamehameha|Color Timer|Spacium)[^\r\n]*\r?\n/gim,
+        5,
+        "overlay.js unused anime/tokusatsu comments",
+      );
+
+    default:
+      return source;
+  }
 }
 
 export function transformHtmlForBilibiliToy(rawHtml, options) {
@@ -244,6 +580,14 @@ export function transformHtmlForBilibiliToy(rawHtml, options) {
     "author-qr-lightbox",
   );
 
+  // 6. Sanitize demo GIF alt text for Bilibili content moderation.
+  html = replaceExactlyOnce(
+    html,
+    /alt="鸡哥铁山靠动作示范动画"/g,
+    'alt="铁山靠动作示范动画"',
+    "index.html demoIronShoulderAlt",
+  );
+
   return html;
 }
 
@@ -275,7 +619,11 @@ async function copyMp3Tree(srcDir, destDir) {
     const destPath = path.join(destDir, entry.name);
     if (entry.isDirectory()) {
       count += await copyMp3Tree(srcPath, destPath);
-    } else if (entry.isFile() && entry.name.endsWith(".mp3")) {
+    } else if (
+      entry.isFile() &&
+      entry.name.endsWith(".mp3") &&
+      !BILIBILI_EXCLUDED_AUDIO_BASENAMES.has(entry.name)
+    ) {
       await copyFile(srcPath, destPath);
       count += 1;
     }
@@ -290,8 +638,14 @@ async function readBuiltJsTree(srcDir) {
     if (!file.relPosix.endsWith(".js") || file.relPosix.endsWith(".map")) {
       continue;
     }
+    if (BILIBILI_EXCLUDED_JS_FILES.has(file.relPosix)) {
+      continue;
+    }
     const raw = await readFile(file.fullPath, "utf8");
-    const cleaned = stripSourceMapComment(raw);
+    const cleaned = sanitizeJsForBilibiliToy(
+      file.relPosix,
+      stripSourceMapComment(raw),
+    );
     jsEntries.push({
       relPosix: file.relPosix,
       content: cleaned,
@@ -534,6 +888,61 @@ export async function verifyBilibiliToyPackage(outDir, zipPath) {
     }
   }
 
+  // Verify excluded dead exercises / audio files are absent, relative JS
+  // imports resolve, and no moderation-sensitive keywords remain.
+  const jsImportRe = /\b(?:import|export)\b[^"']*?\bfrom\s*(["'])(\.\.?\/[^"']+)\1/g;
+  for (const file of files) {
+    const base = path.posix.basename(file.relPosix);
+    if (BILIBILI_EXCLUDED_AUDIO_BASENAMES.has(base)) {
+      errors.push(`Excluded unused audio file still present: ${file.relPosix}`);
+    }
+    for (const excludedJs of BILIBILI_EXCLUDED_JS_FILES) {
+      if (file.relPosix.endsWith(`/${excludedJs}`)) {
+        errors.push(`Excluded unused JS file still present: ${file.relPosix}`);
+      }
+    }
+
+    if (file.relPosix.startsWith("vendor/")) {
+      continue;
+    }
+
+    const ext = path.extname(file.relPosix).toLowerCase();
+    if (!MODERATION_SCAN_EXTENSIONS.has(ext)) {
+      continue;
+    }
+
+    const text = await readFile(file.fullPath, "utf8");
+
+    if (ext === ".js") {
+      for (const match of text.matchAll(jsImportRe)) {
+        validateLocalReference(match[2] ?? "", file.relPosix, fileSet, errors);
+      }
+    }
+
+    for (const rule of BILIBILI_FORBIDDEN_CONTENT_RULES) {
+      const hit = rule.pattern.exec(text);
+      if (hit) {
+        errors.push(
+          `${file.relPosix}: contains forbidden ${rule.label} (${JSON.stringify(hit[0])})`,
+        );
+      }
+    }
+
+    if (STRICT_COPY_MODULE_BASENAMES.has(base)) {
+      for (const rule of STRICT_COPY_MODULE_RULES) {
+        const hit = rule.pattern.exec(text);
+        if (hit) {
+          errors.push(
+            `${file.relPosix}: contains forbidden ${rule.label} (${JSON.stringify(hit[0])})`,
+          );
+        }
+      }
+      if (base === "i18n.js" && /https?:\/\//i.test(text)) {
+        errors.push(`${file.relPosix}: contains raw URL scheme in i18n copy`);
+      }
+    }
+  }
+
   const zipStat = await stat(zipPath);
   if (zipStat.size <= 0) {
     errors.push(`Generated ZIP archive is empty: ${zipPath}`);
@@ -581,8 +990,9 @@ export async function exportBilibiliToy(options = {}) {
   const require = createRequire(path.join(repoRoot, "package.json"));
   const mediapipeDir = path.dirname(require.resolve("@mediapipe/tasks-vision"));
 
-  // Compute deterministic content hashes for CSS and compiled app JS tree.
-  const cssContent = await readFile(path.join(publicDir, "styles.css"), "utf8");
+  // Compute deterministic content hashes for sanitized CSS and compiled app JS tree.
+  const rawCssContent = await readFile(path.join(publicDir, "styles.css"), "utf8");
+  const cssContent = transformCssForBilibiliToy(rawCssContent);
   const cssHash = shortSha256(cssContent);
   const stylesFilename = `styles.v1-${cssHash}.css`;
 
@@ -617,11 +1027,13 @@ export async function exportBilibiliToy(options = {}) {
   });
   await writeFile(path.join(outDir, "index.html"), bilibiliHtml, "utf8");
 
-  // 2. Content-hashed CSS and full-color Jige logo.svg + favicon.png.
+  // 2. Content-hashed CSS and sanitized logo.svg + favicon.png.
   await writeFile(path.join(outDir, stylesFilename), cssContent, "utf8");
-  await copyFile(
-    path.join(assetsDir, "jige-icon.svg"),
+  const rawLogoSvg = await readFile(path.join(assetsDir, "jige-icon.svg"), "utf8");
+  await writeFile(
     path.join(outDir, "logo.svg"),
+    transformLogoSvgForBilibiliToy(rawLogoSvg),
+    "utf8",
   );
   await copyFile(
     path.join(assetsDir, "bilibili-toy-icon.png"),
@@ -731,7 +1143,7 @@ if (isDirectRun) {
             `  Directory: ${summary.outDir}`,
             `  ZIP:       ${summary.zipPath} (${formatMegabytes(summary.zipBytes)}, uncompressed ${formatMegabytes(summary.uncompressedBytes)})`,
             `  Entry:     index.html (${(summary.indexHtmlBytes / 1024).toFixed(1)} KB), ${summary.stylesFilename}, ${summary.appDirName}/${summary.mainFilename}`,
-            "  Checks:    whitelist OK, root index.html OK, relative paths OK, content-hash OK",
+            "  Checks:    whitelist OK, root index.html OK, relative paths OK, content-hash OK, content-clean OK",
           ].join("\n") + "\n",
         );
       })

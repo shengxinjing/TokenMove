@@ -165,11 +165,16 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   ).href;
   const {
     BILIBILI_ALLOWED_EXTENSIONS,
+    BILIBILI_EXCLUDED_AUDIO_BASENAMES,
+    BILIBILI_EXCLUDED_JS_FILES,
     MAX_INDEX_HTML_BYTES,
     MAX_ZIP_BYTES,
     exportBilibiliToy,
+    verifyBilibiliToyPackage,
   } = (await import(exporterUrl)) as {
     BILIBILI_ALLOWED_EXTENSIONS: Set<string>;
+    BILIBILI_EXCLUDED_AUDIO_BASENAMES: Set<string>;
+    BILIBILI_EXCLUDED_JS_FILES: Set<string>;
     MAX_INDEX_HTML_BYTES: number;
     MAX_ZIP_BYTES: number;
     exportBilibiliToy: (opts: {
@@ -188,6 +193,10 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
       indexHtmlBytes: number;
       hashedAssets: string[];
     }>;
+    verifyBilibiliToyPackage: (
+      outDir: string,
+      zipPath: string,
+    ) => Promise<unknown>;
   };
 
   const summary = await exportBilibiliToy({
@@ -218,9 +227,12 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   assert.match(html, new RegExp(`href="\\.\\/${summary.stylesFilename.replace(".", "\\.")}"`));
 
   // Inspect exported stylesheet for scoped Bilibili Toy safe-area layout rules
+  // and verify unused author social/QR CSS is stripped while keeping .author-icon-close.
   const css = await fs.readFile(path.join(outDir, summary.stylesFilename), "utf8");
   assert.match(css, /html\[data-runtime="bilibili-toy"\]/);
   assert.match(css, /--bili-top-inset/);
+  assert.match(css, /\.author-icon-close\s*\{/);
+  assert.doesNotMatch(css, /douyin|author-link-xhs|author-links-grid|author-lightbox-img/i);
   assert.match(
     html,
     new RegExp(
@@ -235,13 +247,18 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   assert.doesNotMatch(html, /author-douyin-qr/);
   assert.doesNotMatch(html, /author-qr-lightbox/);
   assert.doesNotMatch(html, /xiaohongshu\.com|github\.com|x\.com|youtube\.com|space\.bilibili\.com/);
-  assert.doesNotMatch(html, /点击访问/);
+  assert.doesNotMatch(html, /点击访问|鸡哥/);
+  assert.match(html, /alt="铁山靠动作示范动画"/);
   assert.match(html, /href="\.\/logo\.svg"/);
   assert.match(html, /href="\.\/favicon\.png"/);
   assert.match(html, /id="mobile-game-switch-btn"/);
   assert.match(html, /id="exercise-modal"/);
 
-  // Whitelisted renames exist; non-whitelisted files do not exist
+  const logoSvg = await fs.readFile(path.join(outDir, "logo.svg"), "utf8");
+  assert.match(logoSvg, /aria-label="TokenMove Icon"/);
+  assert.doesNotMatch(logoSvg, /\bJige\b/i);
+
+  // Whitelisted renames exist; non-whitelisted and excluded dead files do not exist
   await fs.access(path.join(outDir, "vendor", "mediapipe", "vision_bundle.js"));
   const modelStat = await fs.stat(
     path.join(outDir, "models", "pose_landmarker_lite.data"),
@@ -254,6 +271,9 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   await assert.rejects(fs.access(path.join(outDir, "models", "pose_landmarker_lite.task")));
   await assert.rejects(fs.access(path.join(outDir, "styles.css")));
   await assert.rejects(fs.access(path.join(outDir, summary.appDirName, "main.js")));
+  for (const excludedJs of BILIBILI_EXCLUDED_JS_FILES) {
+    await assert.rejects(fs.access(path.join(outDir, summary.appDirName, excludedJs)));
+  }
 
   // Source-map comments are stripped from exported JS files
   const mainJs = await fs.readFile(
@@ -267,12 +287,99 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   );
   assert.doesNotMatch(visionJs, /sourceMappingURL=/);
 
-  // All 4 locales' voice MP3s are present
+  // Sanitized copy/voice/author modules contain zero forbidden off-platform or unused IP copy
+  const strictForbiddenRe =
+    /抖音|小红书|快手|微信|微博|douyin|xiaohongshu|youtube|twitter|github|itdasheng|shengxinjing|花果山大圣|\bDasheng\b|二维码|扫码|B\s*站（哔哩哔哩）|龟派气功|龟~派~气~功|气功波|奥特曼|斯派修姆|光之巨人|彩色计时器|你相信光吗|中二蓄力|释放中二之魂|かめはめ波|スペシウム|光の巨人|カラータイマー|에네르기파|울트라맨|스페시움|빛의 거인|컬러 타이머|kamehameha|ultraman|spacium|鸡哥|\bJige\b|打拳|必杀/i;
+  for (const rel of [
+    "author-modal.js",
+    "i18n.js",
+    "i18n-exercises.js",
+    "i18n-hud.js",
+    "voice-clips.js",
+  ]) {
+    const content = await fs.readFile(path.join(outDir, summary.appDirName, rel), "utf8");
+    assert.doesNotMatch(content, strictForbiddenRe, `Unexpected sensitive keyword in ${rel}`);
+  }
+  const exportedI18nSource = await fs.readFile(
+    path.join(outDir, summary.appDirName, "i18n.js"),
+    "utf8",
+  );
+  assert.doesNotMatch(exportedI18nSource, /https?:\/\//i);
+
+  // Exported sanitized ESM modules load cleanly and preserve all 10 active exercises
+  const exportedAppDir = path.join(outDir, summary.appDirName);
+  const exportedAuthorModal = (await import(
+    pathToFileURL(path.join(exportedAppDir, "author-modal.js")).href
+  )) as { initAuthorModal: () => void };
+  assert.equal(typeof exportedAuthorModal.initAuthorModal, "function");
+  exportedAuthorModal.initAuthorModal();
+
+  const exportedI18n = (await import(
+    pathToFileURL(path.join(exportedAppDir, "i18n.js")).href
+  )) as {
+    SUPPORTED_LOCALES: string[];
+    t: (key: string, params?: Record<string, string | number>, locale?: string) => string;
+  };
+  assert.equal(exportedI18n.t("stage.demoIronShoulderAlt", undefined, "zh"), "铁山靠动作示范动画");
+  for (const locale of exportedI18n.SUPPORTED_LOCALES) {
+    const insecureText = exportedI18n.t("camera.insecure", undefined, locale);
+    assert.ok(insecureText.length > 0);
+    assert.doesNotMatch(insecureText, /https?:\/\//i);
+  }
+
+  const exportedCatalog = (await import(
+    pathToFileURL(path.join(exportedAppDir, "exercises", "catalog.js")).href
+  )) as {
+    EXERCISE_CATALOG: Array<{ id: string; targetReps: number }>;
+  };
+  const exportedExercisesI18n = (await import(
+    pathToFileURL(path.join(exportedAppDir, "i18n-exercises.js")).href
+  )) as {
+    getLocalizedExercise: (id: string, locale: string) => { name: string; steps: string[] };
+  };
+  const exportedHudI18n = (await import(
+    pathToFileURL(path.join(exportedAppDir, "i18n-hud.js")).href
+  )) as {
+    getHudDynamicCopy: (locale: string) => { defaultGuidance: string };
+  };
+  const exportedVoiceClips = (await import(
+    pathToFileURL(path.join(exportedAppDir, "voice-clips.js")).href
+  )) as {
+    getStartClipId: (exerciseId: string) => string;
+    getLocalizedVoiceScript: (clipId: string, locale: string) => string;
+    getPreloadClipsForExercise: (exerciseId: string, targetReps: number) => string[];
+  };
+
+  assert.equal(exportedCatalog.EXERCISE_CATALOG.length, 10);
+  for (const locale of VOICE_CLIP_LOCALES) {
+    assert.ok(exportedHudI18n.getHudDynamicCopy(locale).defaultGuidance.length > 0);
+    for (const exercise of exportedCatalog.EXERCISE_CATALOG) {
+      const loc = exportedExercisesI18n.getLocalizedExercise(exercise.id, locale);
+      assert.ok(loc && loc.name.length > 0 && loc.steps.length > 0);
+      const startClip = exportedVoiceClips.getStartClipId(exercise.id);
+      assert.ok(startClip.startsWith("start-"));
+      assert.ok(exportedVoiceClips.getLocalizedVoiceScript(startClip, locale).length > 0);
+      for (const clipId of exportedVoiceClips.getPreloadClipsForExercise(
+        exercise.id,
+        exercise.targetReps,
+      )) {
+        const relPath = getVoiceClipRelativePath(clipId as never, locale);
+        await fs.access(path.join(outDir, "audio", relPath));
+      }
+    }
+  }
+
+  // Active voice MP3s are present across all 4 locales; excluded dead IP clips are absent
   for (const locale of VOICE_CLIP_LOCALES) {
     for (const clip of VOICE_CLIP_DEFINITIONS) {
       const relPath = getVoiceClipRelativePath(clip.id, locale);
-      const st = await fs.stat(path.join(outDir, "audio", relPath));
-      assert.ok(st.size > 1024, `Expected audio/${relPath} > 1024 bytes`);
+      const fullAudioPath = path.join(outDir, "audio", relPath);
+      if (BILIBILI_EXCLUDED_AUDIO_BASENAMES.has(clip.filename)) {
+        await assert.rejects(fs.access(fullAudioPath));
+      } else {
+        const st = await fs.stat(fullAudioPath);
+        assert.ok(st.size > 1024, `Expected audio/${relPath} > 1024 bytes`);
+      }
     }
   }
 
@@ -306,6 +413,14 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   assert.ok(indexEntry);
   const unzippedHtml = extractZipEntry(zipBuf, indexEntry).toString("utf8");
   assert.equal(unzippedHtml, html);
+
+  // Moderation guard rejects packages if a forbidden keyword slips back into exported JS
+  const i18nPath = path.join(outDir, summary.appDirName, "i18n.js");
+  await fs.appendFile(i18nPath, '\n// 抖音 小红书\n', "utf8");
+  await assert.rejects(
+    verifyBilibiliToyPackage(outDir, zipPath),
+    /contains forbidden CN off-platform social keyword/,
+  );
 });
 
 test("computeBilibiliSafeInsets clears Bilibili toolbar across PC Web, Mobile previewer, and App states", () => {
