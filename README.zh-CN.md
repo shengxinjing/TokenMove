@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Burn tokens, move your body.</strong><br />
-  面向 AI 编程开发者的非中断式运动提醒工具：支持按 AI Token 消耗、活跃定时间隔或随时主动触发运动，并通过 100% 本地离线 MediaPipe Pose 核验动作，绝不打断任何正在运行的 Agent。
+  上班族的运动提醒工具：支持按 AI Token 消耗、活跃定时间隔或随时主动触发运动，并通过 100% 本地离线 MediaPipe Pose 核验动作，绝不打断任何正在运行的 Agent。
 </p>
 
 <p align="center">
