@@ -1,7 +1,7 @@
 import type { ExerciseId } from "./exercises/types.js";
-import type { Locale } from "./i18n.js";
+import { SUPPORTED_LOCALES, type Locale } from "./i18n.js";
 
-export const VOICE_ASSET_VERSION = "20261130-v2";
+export const VOICE_ASSET_VERSION = "20261201-v3";
 
 export type VoiceClipId =
   | "start-overhead-reach"
@@ -187,6 +187,23 @@ export const VOICE_CLIP_FILENAMES: ReadonlySet<string> = new Set(
   VOICE_CLIP_DEFINITIONS.map((clip) => clip.filename),
 );
 
+export const VOICE_CLIP_LOCALES: readonly Locale[] = SUPPORTED_LOCALES;
+
+export function getVoiceClipRelativePath(
+  id: VoiceClipId,
+  locale: Locale = "zh",
+): string {
+  return locale === "zh" ? `${id}.mp3` : `${locale}/${id}.mp3`;
+}
+
+export const VOICE_CLIP_RELATIVE_PATHS: ReadonlySet<string> = new Set(
+  VOICE_CLIP_LOCALES.flatMap((locale) =>
+    VOICE_CLIP_DEFINITIONS.map((clip) =>
+      getVoiceClipRelativePath(clip.id, locale),
+    ),
+  ),
+);
+
 export const VOICE_CHEER_INTERVAL = 5;
 
 const MILESTONE_REP_CHEERS: readonly VoiceClipId[] = [
@@ -198,31 +215,92 @@ const MILESTONE_REP_CHEERS: readonly VoiceClipId[] = [
 
 const COMPLETION_CLIPS: readonly VoiceClipId[] = ["complete-1", "complete-2"];
 
-export function getVoiceClipUrl(id: VoiceClipId): string {
-  return `/audio/${id}.mp3`;
+export function getVoiceClipUrl(
+  id: VoiceClipId,
+  locale: Locale = "zh",
+): string {
+  return `/audio/${getVoiceClipRelativePath(id, locale)}`;
 }
 
 export function resolveVoiceClipUrl(
   id: VoiceClipId,
   moduleUrl?: string,
+  locale: Locale = "zh",
 ): string {
+  const relPath = getVoiceClipRelativePath(id, locale);
   if (moduleUrl) {
     try {
-      return new URL(`../audio/${id}.mp3`, moduleUrl).toString();
+      return new URL(`../audio/${relPath}`, moduleUrl).toString();
     } catch {
       // Fall back to root-relative URL when moduleUrl cannot be parsed.
     }
   }
-  return getVoiceClipUrl(id);
+  return getVoiceClipUrl(id, locale);
 }
 
 export function resolveVersionedVoiceClipUrl(
   id: VoiceClipId,
   moduleUrl?: string,
+  locale: Locale = "zh",
 ): string {
-  const baseUrl = resolveVoiceClipUrl(id, moduleUrl);
+  const baseUrl = resolveVoiceClipUrl(id, moduleUrl, locale);
   const sep = baseUrl.includes("?") ? "&" : "?";
   return `${baseUrl}${sep}v=${VOICE_ASSET_VERSION}`;
+}
+
+export const LOCALIZED_VOICE_CONTEXTS: Readonly<
+  Record<
+    Locale,
+    {
+      readonly start: string;
+      readonly cheer: string;
+      readonly complete: string;
+    }
+  >
+> = {
+  zh: {
+    start: START_CONTEXT,
+    cheer: CHEER_CONTEXT,
+    complete: COMPLETE_CONTEXT,
+  },
+  en: {
+    start:
+      "Warm, natural, upbeat tone like a friendly workout buddy guiding a quick desk stretch, clear conversational pace, not a stiff announcer.",
+    cheer:
+      "Bright, upbeat, genuinely encouraging tone like a close friend cheering you on, short, natural, and energetic.",
+    complete:
+      "Happy, warm, relaxed tone like celebrating a quick win together with a high-five, natural and lively.",
+  },
+  ja: {
+    start:
+      "明るく親しみやすく自然なトーンで、身近な運動パートナーがやさしくストレッチを案内するように、聞き取りやすいテンポで話してください。アナウンサー調は避けてください。",
+    cheer:
+      "軽やかで前向き、心から応援するトーンで、仲の良い友達が隣で声をかけるように短く元気に話してください。",
+    complete:
+      "嬉しそうで温かくリラックスしたトーンで、一緒に目標を達成してハイタッチするような自然な達成感を込めて話してください。",
+  },
+  ko: {
+    start:
+      "따뜻하고 자연스러우며 활기찬 말투로, 옆에서 함께 스트레칭을 안내하는 운동 친구처럼 또렷하고 편안한 속도로 말해 주세요. 아나운서 톤은 피해 주세요.",
+    cheer:
+      "경쾌하고 밝으며 진심으로 응원하는 말투로, 친한 친구가 옆에서 힘을 북돋워 주듯 짧고 생기 있게 말해 주세요.",
+    complete:
+      "기쁘고 따뜻하며 편안한 말투로, 함께 목표를 마치고 하이파이브하듯 자연스럽게 축하하는 느낌을 담아 말해 주세요.",
+  },
+};
+
+export function getLocalizedVoiceContext(
+  clipId: VoiceClipId,
+  locale: Locale,
+): string {
+  const contexts = LOCALIZED_VOICE_CONTEXTS[locale] ?? LOCALIZED_VOICE_CONTEXTS.en;
+  if (clipId.startsWith("start-")) {
+    return contexts.start;
+  }
+  if (clipId.startsWith("complete-")) {
+    return contexts.complete;
+  }
+  return contexts.cheer;
 }
 
 const VOICE_TEXT_BY_CLIP_ZH: Readonly<Record<VoiceClipId, string>> = Object.fromEntries(

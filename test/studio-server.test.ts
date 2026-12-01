@@ -136,13 +136,20 @@ test("studio server serves offline assets, CSP, same-origin completion, and reje
   assert.equal(wasmRes.status, 200);
   assert.equal(wasmRes.headers.get("content-type"), "application/wasm");
 
-  // Author Douyin QR image (explicit allowlist only)
+  // Author Douyin QR image & Iron Shoulder demo GIF (explicit allowlist only)
   const authorQrRes = await fetch(`${baseUrl}/images/author-douyin-qr.png`);
   assert.equal(authorQrRes.status, 200);
   assert.equal(authorQrRes.headers.get("content-type"), "image/png");
   const qrBytes = new Uint8Array(await authorQrRes.arrayBuffer());
   assert.ok(qrBytes.byteLength > 1_000);
   assert.deepEqual(Array.from(qrBytes.slice(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
+
+  const demoGifRes = await fetch(`${baseUrl}/images/iron-shoulder-demo.gif`);
+  assert.equal(demoGifRes.status, 200);
+  assert.equal(demoGifRes.headers.get("content-type"), "image/gif");
+  const gifBytes = new Uint8Array(await demoGifRes.arrayBuffer());
+  assert.ok(gifBytes.byteLength > 1_000);
+  assert.equal(Buffer.from(gifBytes.slice(0, 4)).toString("ascii"), "GIF8");
 
   const unknownImgRes = await fetch(`${baseUrl}/images/not-allowed.png`);
   assert.equal(unknownImgRes.status, 404);

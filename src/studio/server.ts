@@ -4,7 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { VOICE_CLIP_FILENAMES } from "./web/voice-clips.js";
+import { VOICE_CLIP_RELATIVE_PATHS } from "./web/voice-clips.js";
 
 export interface BreakCompleteResult {
   kind: "completed" | "already-completed" | "inactive";
@@ -604,6 +604,20 @@ async function handleRequest(
     return;
   }
 
+  if (pathname === "/images/iron-shoulder-demo.gif") {
+    await serveFile(
+      res,
+      path.join(paths.publicDir, "images/iron-shoulder-demo.gif"),
+      {
+        contentType: "image/gif",
+        cacheControl: "public, max-age=3600",
+        headOnly,
+        requiredAsset: true,
+      },
+    );
+    return;
+  }
+
   if (pathname === "/models/pose_landmarker_lite.task") {
     await serveFile(
       res,
@@ -619,12 +633,12 @@ async function handleRequest(
   }
 
   if (pathname.startsWith("/audio/")) {
-    const fileName = pathname.slice("/audio/".length);
-    if (!VOICE_CLIP_FILENAMES.has(fileName)) {
+    const relativeAudioPath = pathname.slice("/audio/".length);
+    if (!VOICE_CLIP_RELATIVE_PATHS.has(relativeAudioPath)) {
       sendText(res, 404, "Not found", "no-cache", headOnly);
       return;
     }
-    await serveFile(res, path.join(paths.publicDir, "audio", fileName), {
+    await serveFile(res, path.join(paths.publicDir, "audio", relativeAudioPath), {
       contentType: "audio/mpeg",
       cacheControl: "public, max-age=3600",
       headOnly,

@@ -7,12 +7,18 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createStudioServer } from "../src/studio/server.js";
+import { StudioAudioCoach } from "../src/studio/web/audio.js";
+import { getLocale, setLocale } from "../src/studio/web/i18n.js";
 import {
+  VOICE_ASSET_VERSION,
   VOICE_CHEER_INTERVAL,
   VOICE_CLIP_DEFINITIONS,
   VOICE_CLIP_FILENAMES,
+  VOICE_CLIP_LOCALES,
+  VOICE_CLIP_RELATIVE_PATHS,
   getPreloadClipsForExercise,
   getStartClipId,
+  getVoiceClipRelativePath,
   getVoiceClipUrl,
   isRepVoiceMilestone,
   pickCompletionClip,
@@ -154,21 +160,32 @@ test("voice clip selection covers all exercises, milestones, cheers, and preload
   ]);
 
   assert.equal(getVoiceClipUrl("start-neck-write"), "/audio/start-neck-write.mp3");
+  assert.equal(getVoiceClipUrl("start-neck-write", "zh"), "/audio/start-neck-write.mp3");
+  assert.equal(getVoiceClipUrl("start-neck-write", "en"), "/audio/en/start-neck-write.mp3");
+  assert.equal(getVoiceClipUrl("start-neck-write", "ja"), "/audio/ja/start-neck-write.mp3");
+  assert.equal(getVoiceClipUrl("start-neck-write", "ko"), "/audio/ko/start-neck-write.mp3");
   assert.equal(VOICE_CLIP_FILENAMES.size, VOICE_CLIP_DEFINITIONS.length);
+  assert.equal(
+    VOICE_CLIP_RELATIVE_PATHS.size,
+    VOICE_CLIP_DEFINITIONS.length * VOICE_CLIP_LOCALES.length,
+  );
 });
 
-test("all bundled Doubao voice MP3 assets exist and have valid MP3 headers", async () => {
-  for (const clip of VOICE_CLIP_DEFINITIONS) {
-    const filePath = path.join(AUDIO_DIR, clip.filename);
-    const data = await fs.readFile(filePath);
-    assert.ok(
-      data.length > 1024,
-      `${clip.filename} should be > 1KB, got ${data.length} bytes`,
-    );
-    assert.ok(
-      isLikelyMp3(data),
-      `${clip.filename} should start with valid MP3 header`,
-    );
+test("all bundled Doubao voice MP3 assets across zh/en/ja/ko exist and have valid MP3 headers", async () => {
+  for (const locale of VOICE_CLIP_LOCALES) {
+    for (const clip of VOICE_CLIP_DEFINITIONS) {
+      const relPath = getVoiceClipRelativePath(clip.id, locale);
+      const filePath = path.join(AUDIO_DIR, relPath);
+      const data = await fs.readFile(filePath);
+      assert.ok(
+        data.length > 1024,
+        `${relPath} should be > 1KB, got ${data.length} bytes`,
+      );
+      assert.ok(
+        isLikelyMp3(data),
+        `${relPath} should start with valid MP3 header`,
+      );
+    }
   }
 });
 
@@ -194,14 +211,21 @@ test("studio server serves allowlisted voice MP3s locally and blocks traversal o
   assert.match(html, /id="voice-toggle-btn"/);
   assert.match(htmlRes.headers.get("content-security-policy") ?? "", /connect-src 'self'/);
 
-  // Allowlisted audio clip succeeds
-  const clipRes = await fetch(`${baseUrl}/audio/start-overhead-reach.mp3`);
-  assert.equal(clipRes.status, 200);
-  assert.equal(clipRes.headers.get("content-type"), "audio/mpeg");
-  assert.equal(clipRes.headers.get("cross-origin-resource-policy"), "same-origin");
-  assert.equal(clipRes.headers.get("x-content-type-options"), "nosniff");
-  const clipBuf = Buffer.from(await clipRes.arrayBuffer());
-  assert.ok(isLikelyMp3(clipBuf));
+  // Allowlisted audio clips succeed for default zh and localized en/ja/ko paths
+  for (const audioPath of [
+    "/audio/start-overhead-reach.mp3",
+    "/audio/en/start-overhead-reach.mp3",
+    "/audio/ja/rep-cheer-1.mp3",
+    "/audio/ko/complete-1.mp3",
+  ]) {
+    const clipRes = await fetch(`${baseUrl}${audioPath}`);
+    assert.equal(clipRes.status, 200, `Expected 200 for ${audioPath}`);
+    assert.equal(clipRes.headers.get("content-type"), "audio/mpeg");
+    assert.equal(clipRes.headers.get("cross-origin-resource-policy"), "same-origin");
+    assert.equal(clipRes.headers.get("x-content-type-options"), "nosniff");
+    const clipBuf = Buffer.from(await clipRes.arrayBuffer());
+    assert.ok(isLikelyMp3(clipBuf), `${audioPath} should serve valid MP3 bytes`);
+  }
 
   // Unknown audio filename -> 404
   const unknownRes = await fetch(`${baseUrl}/audio/does-not-exist.mp3`);
@@ -211,6 +235,8 @@ test("studio server serves allowlisted voice MP3s locally and blocks traversal o
   for (const traversalPath of [
     "/audio/../index.html",
     "/audio/%2e%2e/index.html",
+    "/audio/en/../index.html",
+    "/audio/zh/rep-first.mp3",
     "/audio/sub/rep-first.mp3",
   ]) {
     const res = await rawHttpGet(addr.port, traversalPath);
@@ -392,4 +418,169 @@ test("bare tokenmove CLI starts Pose Studio by default and reuses an already-run
   });
   assert.equal(helpResult.code, 0);
   assert.match(helpResult.stdout, /Start Pose Studio and open in browser \(default\)/);
+});
+
+test("StudioAudioCoach plays localized Doubao MP3 clips for en/ja/ko and falls back to local speech only on failure", async (t) => {
+  const prevLocale = getLocale();
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevFetch = globalThis.fetch;
+  const prevUtterance = (globalThis as Record<string, unknown>).SpeechSynthesisUtterance;
+
+  const fetchedUrls: string[] = [];
+  const startedBuffers: Array<{ url: string }> = [];
+  const spokenTexts: Array<{ text: string; lang: string }> = [];
+  let failNextFetch = false;
+  let audioContextConstructed = 0;
+
+  class FakeAudioContext {
+    constructor() {
+      audioContextConstructed += 1;
+    }
+    state = "running";
+    currentTime = 1;
+    destination = {};
+    createGain() {
+      return {
+        context: this,
+        gain: { value: 1, setTargetAtTime() {} },
+        connect() {},
+      };
+    }
+    createBufferSource() {
+      const src: {
+        buffer: { url: string } | null;
+        onended: (() => void) | null;
+        connect: () => void;
+        start: () => void;
+        stop: () => void;
+        disconnect: () => void;
+      } = {
+        buffer: null,
+        onended: null,
+        connect() {},
+        start() {
+          if (src.buffer) {
+            startedBuffers.push(src.buffer);
+          }
+        },
+        stop() {},
+        disconnect() {},
+      };
+      return src;
+    }
+    async decodeAudioData(buf: ArrayBuffer) {
+      const label = new TextDecoder().decode(new Uint8Array(buf));
+      return { url: label };
+    }
+  }
+
+  class FakeSpeechSynthesisUtterance {
+    text: string;
+    lang = "";
+    voice: unknown = null;
+    rate = 1;
+    volume = 1;
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(text: string) {
+      this.text = text;
+    }
+  }
+
+  const fakeWindow = {
+    AudioContext: FakeAudioContext,
+    localStorage: {
+      getItem: () => "1",
+      setItem: () => {},
+    },
+    speechSynthesis: {
+      getVoices: () => [{ localService: true, lang: "ko-KR", name: "Local KO" }],
+      cancel: () => {},
+      speak: (u: FakeSpeechSynthesisUtterance) => {
+        spokenTexts.push({ text: u.text, lang: u.lang });
+      },
+    },
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  };
+
+  (globalThis as Record<string, unknown>).window = fakeWindow;
+  (globalThis as Record<string, unknown>).SpeechSynthesisUtterance =
+    FakeSpeechSynthesisUtterance;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    fetchedUrls.push(url);
+    if (failNextFetch) {
+      return new Response(null, { status: 404 });
+    }
+    return new Response(new TextEncoder().encode(url), { status: 200 });
+  }) as typeof fetch;
+
+  t.after(() => {
+    setLocale(prevLocale);
+    if (prevWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    }
+    if (prevUtterance === undefined) {
+      delete (globalThis as Record<string, unknown>).SpeechSynthesisUtterance;
+    } else {
+      (globalThis as Record<string, unknown>).SpeechSynthesisUtterance = prevUtterance;
+    }
+    globalThis.fetch = prevFetch;
+  });
+
+  const coach = new StudioAudioCoach();
+
+  // Prefetching before user gesture caches raw MP3 bytes without constructing AudioContext
+  setLocale("en");
+  await coach.prefetchExerciseAudio("squat", 20);
+  assert.equal(audioContextConstructed, 0);
+  const fetchCountAfterPrefetch = fetchedUrls.length;
+  assert.ok(
+    fetchedUrls.some((u) =>
+      u.includes(`/audio/en/start-squat.mp3?v=${VOICE_ASSET_VERSION}`),
+    ),
+  );
+
+  // Calling prefetch a second time reuses rawCache without extra network fetches
+  await coach.prefetchExerciseAudio("squat", 20);
+  assert.equal(fetchedUrls.length, fetchCountAfterPrefetch);
+  assert.equal(audioContextConstructed, 0);
+
+  // Playing prefetched English clip decodes from cached bytes without refetching
+  coach.playExerciseStart("squat");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetchedUrls.length, fetchCountAfterPrefetch);
+  assert.equal(spokenTexts.length, 0);
+  assert.equal(startedBuffers.length, 1);
+  assert.match(
+    startedBuffers[0]!.url,
+    new RegExp(`/audio/en/start-squat\\.mp3\\?v=${VOICE_ASSET_VERSION}$`),
+  );
+
+  setLocale("ja");
+  coach.playRepCheer("squat", 5, 20);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(spokenTexts.length, 0);
+  assert.equal(startedBuffers.length, 2);
+  assert.match(
+    startedBuffers[1]!.url,
+    new RegExp(`/audio/ja/rep-cheer-1\\.mp3\\?v=${VOICE_ASSET_VERSION}$`),
+  );
+
+  // Korean MP3 failure should gracefully fall back to local speechSynthesis
+  failNextFetch = true;
+  setLocale("ko");
+  coach.playComplete();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(startedBuffers.length, 2);
+  assert.equal(spokenTexts.length, 1);
+  assert.equal(spokenTexts[0]!.lang, "ko-KR");
+  assert.match(spokenTexts[0]!.text, /수고했어요/);
+  assert.ok(
+    fetchedUrls.some((u) => u.includes(`/audio/ko/complete-1.mp3?v=${VOICE_ASSET_VERSION}`)),
+  );
+  coach.stopVoice();
 });

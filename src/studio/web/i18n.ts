@@ -243,6 +243,8 @@ export const UI_COPY = {
 
     "btn.startVerify": "开始摄像头验证",
     "btn.startProactive": "主动开始运动",
+    "btn.loadingAssets": "资源加载中 {pct}%",
+    "btn.retryPreload": "重新加载资源",
     "btn.restart": "重新开始",
     "btn.resume": "继续 / 重新开始",
     "btn.retry": "重试",
@@ -253,13 +255,11 @@ export const UI_COPY = {
     "btn.applySchedule": "应用设置",
     "btn.applyingSchedule": "应用中...",
 
-    "mode.static": "网页/手机版 · 本地离线推理",
     "mode.staleWithActive": "原通知已过期 · 核销编号: {breakId}",
     "mode.staleLocalOnly": "通知编号已过期（仅本地练习）",
     "mode.activeBreak": "核销编号: {breakId}",
     "mode.invalidBreak": "原型模式（breakId 无效，仅本地完成）",
     "mode.daemonConnected": "Daemon 已连接",
-    "mode.prototype": "原型模式（仅本地核验）",
 
     "daemon.dueNow": "已到期",
     "daemon.lessThanMin": "剩余 < 1 分钟",
@@ -302,10 +302,28 @@ export const UI_COPY = {
     "phase.paused": "已暂停",
     "phase.stopped": "已停止",
 
-    "stage.idleBadge": "待启动",
+    "stage.idleBadge": "已就绪",
     "stage.idleTitle": "{name} · 准备开始",
     "stage.idleDesc":
       "点击「{btn}」后才会请求摄像头权限（仅视频，无音频）。{hint}。",
+    "stage.preloadBadge": "资源加载中",
+    "stage.preloadTitle": "正在加载动作识别资源",
+    "stage.preloadDescStatic":
+      "首次进入先加载本地姿态模型与语音资源，完成后点击即可直接开玩（视频帧不离开浏览器）。",
+    "stage.preloadDescLocal":
+      "首次进入先从 127.0.0.1 加载本地姿态模型与语音资源，完成后点击即可直接开玩。",
+    "stage.preloadEngine": "正在准备识别引擎... {pct}%",
+    "stage.preloadModel": "正在加载本地姿态模型与语音... {pct}%",
+    "stage.preloadInit": "正在初始化姿态识别引擎... {pct}%",
+    "stage.preloadErrorBadge": "加载失败",
+    "stage.preloadErrorTitle": "动作识别资源加载失败",
+    "stage.preloadErrorDesc":
+      "本地姿态模型或 WASM 引擎加载未完成，请检查网络连接后点击下方按钮重试。",
+    "stage.openingCameraTitle": "正在打开摄像头",
+    "stage.openingCameraDesc":
+      "识别资源已就绪，请在浏览器弹窗中允许摄像头权限（仅视频，无音频）。",
+    "stage.demoCaption": "动作示范",
+    "stage.demoIronShoulderAlt": "鸡哥铁山靠动作示范动画",
     "stage.loadingBadge": "准备中",
     "stage.loadingTitle": "正在加载本地姿态模型与摄像头",
     "stage.loadingDescStatic":
@@ -419,6 +437,8 @@ export const UI_COPY = {
 
     "btn.startVerify": "Start Camera Check",
     "btn.startProactive": "Start Exercise Now",
+    "btn.loadingAssets": "Loading Assets {pct}%",
+    "btn.retryPreload": "Reload Assets",
     "btn.restart": "Start Again",
     "btn.resume": "Resume / Restart",
     "btn.retry": "Retry",
@@ -429,13 +449,11 @@ export const UI_COPY = {
     "btn.applySchedule": "Apply Settings",
     "btn.applyingSchedule": "Saving...",
 
-    "mode.static": "Web / Mobile · Local Offline AI",
     "mode.staleWithActive": "Old alert expired · Break: {breakId}",
     "mode.staleLocalOnly": "Alert expired (local practice only)",
     "mode.activeBreak": "Break ID: {breakId}",
     "mode.invalidBreak": "Standalone (invalid breakId, local only)",
     "mode.daemonConnected": "Daemon Connected",
-    "mode.prototype": "Standalone (local check only)",
 
     "daemon.dueNow": "Due now",
     "daemon.lessThanMin": "< 1 min left",
@@ -485,6 +503,24 @@ export const UI_COPY = {
     "stage.idleTitle": "{name} · Ready to Start",
     "stage.idleDesc":
       'Camera permission (video only, no audio) is requested only after clicking "{btn}". {hint}.',
+    "stage.preloadBadge": "Loading Assets",
+    "stage.preloadTitle": "Loading Pose Studio assets",
+    "stage.preloadDescStatic":
+      "Preloading local pose model and voice clips so you can play immediately once ready. Video frames never leave your browser.",
+    "stage.preloadDescLocal":
+      "Preloading local pose model and voice clips from 127.0.0.1 so you can play immediately once ready.",
+    "stage.preloadEngine": "Preparing pose engine... {pct}%",
+    "stage.preloadModel": "Loading local pose model & voice... {pct}%",
+    "stage.preloadInit": "Initializing pose detector... {pct}%",
+    "stage.preloadErrorBadge": "Load Failed",
+    "stage.preloadErrorTitle": "Failed to load Pose Studio assets",
+    "stage.preloadErrorDesc":
+      "Could not finish loading the local pose model or WASM runtime. Check your connection and retry.",
+    "stage.openingCameraTitle": "Opening camera",
+    "stage.openingCameraDesc":
+      "Pose assets are ready. Allow camera access (video only, no audio) to start right away.",
+    "stage.demoCaption": "Demo",
+    "stage.demoIronShoulderAlt": "Iron Shoulder rhythm demo animation",
     "stage.loadingBadge": "Loading",
     "stage.loadingTitle": "Loading local pose model & camera",
     "stage.loadingDescStatic":
@@ -613,6 +649,8 @@ export const UI_COPY = {
 
     "btn.startVerify": "カメラ検証を開始",
     "btn.startProactive": "今すぐ運動を始める",
+    "btn.loadingAssets": "リソース読込中 {pct}%",
+    "btn.retryPreload": "リソースを再読込",
     "btn.restart": "もう一度始める",
     "btn.resume": "再開 / やり直す",
     "btn.retry": "再試行",
@@ -623,13 +661,11 @@ export const UI_COPY = {
     "btn.applySchedule": "設定を適用",
     "btn.applyingSchedule": "保存中...",
 
-    "mode.static": "Web / モバイル · ローカル推論",
     "mode.staleWithActive": "古い通知は期限切れ · ID: {breakId}",
     "mode.staleLocalOnly": "通知 ID 期限切れ（ローカル練習）",
     "mode.activeBreak": "消化 ID: {breakId}",
     "mode.invalidBreak": "スタンドアロン（無効な breakId）",
     "mode.daemonConnected": "Daemon 接続済み",
-    "mode.prototype": "スタンドアロン（ローカル検証）",
 
     "daemon.dueNow": "時間到達",
     "daemon.lessThanMin": "残り 1 分未満",
@@ -675,10 +711,28 @@ export const UI_COPY = {
     "phase.paused": "一時停止",
     "phase.stopped": "停止",
 
-    "stage.idleBadge": "待機中",
+    "stage.idleBadge": "準備完了",
     "stage.idleTitle": "{name} · 開始準備完了",
     "stage.idleDesc":
       "「{btn}」を押した時だけカメラ権限（映像のみ・音声なし）を要求します。{hint}。",
+    "stage.preloadBadge": "リソース読込中",
+    "stage.preloadTitle": "姿勢認識リソースを読み込み中",
+    "stage.preloadDescStatic":
+      "ローカル姿勢モデルと音声を先に読み込みます。完了後はそのまま開始できます（映像は外部送信されません）。",
+    "stage.preloadDescLocal":
+      "127.0.0.1 からローカル姿勢モデルと音声を先に読み込みます。完了後はそのまま開始できます。",
+    "stage.preloadEngine": "認識エンジンを準備中... {pct}%",
+    "stage.preloadModel": "ローカルモデルと音声を読み込み中... {pct}%",
+    "stage.preloadInit": "姿勢検出器を初期化中... {pct}%",
+    "stage.preloadErrorBadge": "読込失敗",
+    "stage.preloadErrorTitle": "リソースの読み込みに失敗しました",
+    "stage.preloadErrorDesc":
+      "ローカルモデルまたは WASM エンジンの読み込みを完了できませんでした。接続を確認して再試行してください。",
+    "stage.openingCameraTitle": "カメラを起動中",
+    "stage.openingCameraDesc":
+      "認識リソースは準備完了です。ブラウザの許可ダイアログでカメラ（映像のみ・音声なし）を許可してください。",
+    "stage.demoCaption": "お手本",
+    "stage.demoIronShoulderAlt": "鉄山靠リズムのお手本アニメーション",
     "stage.loadingBadge": "準備中",
     "stage.loadingTitle": "ローカル姿勢モデルとカメラを読み込み中",
     "stage.loadingDescStatic":
@@ -807,6 +861,8 @@ export const UI_COPY = {
 
     "btn.startVerify": "카메라 인증 시작",
     "btn.startProactive": "지금 바로 운동하기",
+    "btn.loadingAssets": "리소스 로딩 중 {pct}%",
+    "btn.retryPreload": "리소스 다시 불러오기",
     "btn.restart": "다시 시작",
     "btn.resume": "계속 / 다시 시작",
     "btn.retry": "다시 시도",
@@ -817,13 +873,11 @@ export const UI_COPY = {
     "btn.applySchedule": "설정 적용",
     "btn.applyingSchedule": "저장 중...",
 
-    "mode.static": "웹 / 모바일 · 로컬 오프라인 AI",
     "mode.staleWithActive": "이전 알림 만료 · ID: {breakId}",
     "mode.staleLocalOnly": "알림 ID 만료 (로컬 연습 전용)",
     "mode.activeBreak": "인증 ID: {breakId}",
     "mode.invalidBreak": "스탠드얼론 (잘못된 breakId)",
     "mode.daemonConnected": "Daemon 연결됨",
-    "mode.prototype": "스탠드얼론 (로컬 인증)",
 
     "daemon.dueNow": "알림 도달",
     "daemon.lessThanMin": "1분 미만 남음",
@@ -869,10 +923,28 @@ export const UI_COPY = {
     "phase.paused": "일시 정지",
     "phase.stopped": "중지됨",
 
-    "stage.idleBadge": "대기 중",
+    "stage.idleBadge": "준비 완료",
     "stage.idleTitle": "{name} · 시작 준비",
     "stage.idleDesc":
       '"{btn}"을 누른 후에만 카메라 권한(영상 전용, 오디오 없음)을 요청합니다. {hint}.',
+    "stage.preloadBadge": "리소스 로딩 중",
+    "stage.preloadTitle": "포즈 인식 리소스 불러오는 중",
+    "stage.preloadDescStatic":
+      "로컬 포즈 모델과 음성을 먼저 불러옵니다. 완료되면 바로 시작할 수 있으며 영상은 브라우저 밖으로 전송되지 않습니다.",
+    "stage.preloadDescLocal":
+      "127.0.0.1에서 로컬 포즈 모델과 음성을 먼저 불러옵니다. 완료되면 바로 시작할 수 있습니다.",
+    "stage.preloadEngine": "인식 엔진 준비 중... {pct}%",
+    "stage.preloadModel": "로컬 포즈 모델과 음성 불러오는 중... {pct}%",
+    "stage.preloadInit": "포즈 감지기 초기화 중... {pct}%",
+    "stage.preloadErrorBadge": "로딩 실패",
+    "stage.preloadErrorTitle": "포즈 인식 리소스 로딩 실패",
+    "stage.preloadErrorDesc":
+      "로컬 포즈 모델 또는 WASM 엔진을 불러오지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.",
+    "stage.openingCameraTitle": "카메라 여는 중",
+    "stage.openingCameraDesc":
+      "인식 리소스가 준비되었습니다. 브라우저 팝업에서 카메라 권한(영상 전용, 오디오 없음)을 허용하면 바로 시작됩니다.",
+    "stage.demoCaption": "시범",
+    "stage.demoIronShoulderAlt": "철산고 리듬 시범 애니메이션",
     "stage.loadingBadge": "준비 중",
     "stage.loadingTitle": "로컬 포즈 모델과 카메라 불러오는 중",
     "stage.loadingDescStatic":
@@ -1019,5 +1091,12 @@ export function applyDomTranslations(
       return;
     }
     el.setAttribute("aria-label", t(key, undefined, locale));
+  });
+  root.querySelectorAll<HTMLElement>("[data-i18n-alt]").forEach((el) => {
+    const key = el.dataset.i18nAlt as UiCopyKey | undefined;
+    if (!key || !(key in UI_COPY.zh)) {
+      return;
+    }
+    el.setAttribute("alt", t(key, undefined, locale));
   });
 }

@@ -38,6 +38,7 @@ import {
   LOCALIZED_VOICE_SCRIPTS,
   VOICE_ASSET_VERSION,
   VOICE_CLIP_DEFINITIONS,
+  getLocalizedVoiceContext,
   getLocalizedVoiceScript,
   resolveVersionedVoiceClipUrl,
 } from "../src/studio/web/voice-clips.js";
@@ -241,11 +242,16 @@ test("all 4 locales cover every exercise, HUD state, overlay label, and voice sc
         `Missing LOCALIZED_VOICE_SCRIPTS[${locale}][${clip.id}]`,
       );
       assert.equal(LOCALIZED_VOICE_SCRIPTS[locale][clip.id], script);
+      const context = getLocalizedVoiceContext(clip.id, locale);
+      assert.ok(
+        context.trim().length > 0,
+        `Missing localized voice context for ${locale}/${clip.id}`,
+      );
     }
   }
 });
 
-test("resolveVersionedVoiceClipUrl appends cache-busting asset version", () => {
+test("resolveVersionedVoiceClipUrl appends cache-busting asset version across locales", () => {
   const versionedRelative = resolveVersionedVoiceClipUrl("start-squat");
   assert.equal(versionedRelative, `/audio/start-squat.mp3?v=${VOICE_ASSET_VERSION}`);
 
@@ -256,6 +262,27 @@ test("resolveVersionedVoiceClipUrl appends cache-busting asset version", () => {
   assert.equal(
     versionedStatic,
     `https://tokenmove.deepdrink.ai/studio/audio/start-punch-bag.mp3?v=${VOICE_ASSET_VERSION}`,
+  );
+
+  assert.equal(
+    resolveVersionedVoiceClipUrl("start-squat", undefined, "en"),
+    `/audio/en/start-squat.mp3?v=${VOICE_ASSET_VERSION}`,
+  );
+  assert.equal(
+    resolveVersionedVoiceClipUrl(
+      "rep-cheer-1",
+      "https://tokenmove.deepdrink.ai/studio/app/audio.js",
+      "ja",
+    ),
+    `https://tokenmove.deepdrink.ai/studio/audio/ja/rep-cheer-1.mp3?v=${VOICE_ASSET_VERSION}`,
+  );
+  assert.equal(
+    resolveVersionedVoiceClipUrl(
+      "complete-1",
+      "https://tokenmove.deepdrink.ai/studio/app/audio.js",
+      "ko",
+    ),
+    `https://tokenmove.deepdrink.ai/studio/audio/ko/complete-1.mp3?v=${VOICE_ASSET_VERSION}`,
   );
 });
 

@@ -16,6 +16,8 @@ import {
 } from "../src/studio/web/exercises/catalog.js";
 import {
   VOICE_CLIP_DEFINITIONS,
+  VOICE_CLIP_LOCALES,
+  getVoiceClipRelativePath,
   getVoiceClipUrl,
   resolveVoiceClipUrl,
 } from "../src/studio/web/voice-clips.js";
@@ -138,6 +140,26 @@ test("resolveVoiceClipUrl resolves root and nested /studio/ paths while keeping 
     ),
     "https://tokenmove.deepdrink.ai/studio/audio/rep-first.mp3",
   );
+  assert.equal(
+    resolveVoiceClipUrl(
+      "rep-first",
+      "https://tokenmove.deepdrink.ai/studio/app/audio.js",
+      "en",
+    ),
+    "https://tokenmove.deepdrink.ai/studio/audio/en/rep-first.mp3",
+  );
+  assert.equal(
+    resolveVoiceClipUrl(
+      "complete-1",
+      "http://127.0.0.1:4193/app/audio.js",
+      "ja",
+    ),
+    "http://127.0.0.1:4193/audio/ja/complete-1.mp3",
+  );
+  assert.equal(
+    resolveVoiceClipUrl("start-squat", undefined, "ko"),
+    "/audio/ko/start-squat.mp3",
+  );
 });
 
 test("exportStaticStudio writes self-contained static bundle and Cloudflare _headers", async (t) => {
@@ -189,6 +211,7 @@ test("exportStaticStudio writes self-contained static bundle and Cloudflare _hea
   assert.match(html, /href="\.\/styles\.css"/);
   assert.match(html, /src="\.\/app\/main\.js"/);
   assert.match(html, /src="\.\/images\/author-douyin-qr\.png"/);
+  assert.match(html, /src="\.\/images\/iron-shoulder-demo\.gif"/);
   assert.doesNotMatch(html, /href="\/styles\.css"/);
   assert.doesNotMatch(html, /src="\/app\/main\.js"/);
 
@@ -209,6 +232,11 @@ test("exportStaticStudio writes self-contained static bundle and Cloudflare _hea
   );
   assert.ok(qrStat.size > 1_000);
 
+  const demoGifStat = await fs.stat(
+    path.join(outDir, "images", "iron-shoulder-demo.gif"),
+  );
+  assert.ok(demoGifStat.size > 1_000);
+
   const modelStat = await fs.stat(
     path.join(outDir, "models", "pose_landmarker_lite.task"),
   );
@@ -217,10 +245,13 @@ test("exportStaticStudio writes self-contained static bundle and Cloudflare _hea
   await fs.access(path.join(outDir, "styles.css"));
   await fs.access(path.join(outDir, "logo.svg"));
 
-  // All 18 MP3 voice clips
-  for (const clip of VOICE_CLIP_DEFINITIONS) {
-    const stat = await fs.stat(path.join(outDir, "audio", clip.filename));
-    assert.ok(stat.size > 1024);
+  // All bundled MP3 voice clips across zh, en, ja, ko
+  for (const locale of VOICE_CLIP_LOCALES) {
+    for (const clip of VOICE_CLIP_DEFINITIONS) {
+      const relPath = getVoiceClipRelativePath(clip.id, locale);
+      const stat = await fs.stat(path.join(outDir, "audio", relPath));
+      assert.ok(stat.size > 1024, `Expected ${relPath} > 1024 bytes`);
+    }
   }
 
   // MediaPipe bundle + 4 WASM files
@@ -262,6 +293,7 @@ test("exportStaticStudio writes self-contained static bundle and Cloudflare _hea
   assert.match(headers, /connect-src 'self'/);
   assert.match(headers, /script-src 'self' 'wasm-unsafe-eval'/);
   assert.match(headers, /Permissions-Policy: camera=\(self\), microphone=\(\)/);
+  assert.match(headers, /^\/studio\/audio\/\*\/\*\.mp3$/m);
 });
 
 test("resolveEffectiveFacingMode respects actual track facingMode when fallback occurs", () => {

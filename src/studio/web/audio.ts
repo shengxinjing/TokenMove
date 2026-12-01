@@ -84,8 +84,16 @@ export class StudioAudioCoach {
   private voicePlaySeq = 0;
   private completionCounter = 0;
 
-  private readonly decodedCache = new Map<VoiceClipId, AudioBuffer>();
-  private readonly pendingLoads = new Map<VoiceClipId, Promise<AudioBuffer | null>>();
+  private readonly rawCache = new Map<`${Locale}:${VoiceClipId}`, ArrayBuffer>();
+  private readonly pendingRawLoads = new Map<
+    `${Locale}:${VoiceClipId}`,
+    Promise<ArrayBuffer | null>
+  >();
+  private readonly decodedCache = new Map<`${Locale}:${VoiceClipId}`, AudioBuffer>();
+  private readonly pendingLoads = new Map<
+    `${Locale}:${VoiceClipId}`,
+    Promise<AudioBuffer | null>
+  >();
 
   constructor() {
     this.bgmEnabled = readBooleanPreference(BGM_STORAGE_KEY, true);
@@ -138,15 +146,42 @@ export class StudioAudioCoach {
     }
   }
 
+  /**
+   * Prefetch raw MP3 bytes without constructing an AudioContext, safe to run
+   * during initial page load before any user click gesture.
+   */
+  async prefetchExerciseAudio(
+    exerciseId: ExerciseId,
+    targetReps: number,
+  ): Promise<void> {
+    if (!this.voiceEnabled) {
+      return;
+    }
+    const locale = getLocale();
+    const clips = getPreloadClipsForExercise(exerciseId, targetReps);
+    await Promise.allSettled(
+      clips.map((id) => {
+        const cacheKey = `${locale}:${id}` as const;
+        if (this.decodedCache.has(cacheKey) || this.rawCache.has(cacheKey)) {
+          return Promise.resolve();
+        }
+        return this.fetchVoiceBytes(id, locale);
+      }),
+    );
+  }
+
   async preloadExercise(
     exerciseId: ExerciseId,
     targetReps: number,
   ): Promise<void> {
-    if (!this.voiceEnabled || getLocale() !== "zh") {
+    if (!this.voiceEnabled) {
       return;
     }
+    const locale = getLocale();
     const clips = getPreloadClipsForExercise(exerciseId, targetReps);
-    await Promise.allSettled(clips.map((id) => this.loadVoiceBuffer(id)));
+    await Promise.allSettled(
+      clips.map((id) => this.loadVoiceBuffer(id, locale)),
+    );
   }
 
   startBgm(): void {
@@ -389,18 +424,16 @@ export class StudioAudioCoach {
     const seq = this.voicePlaySeq;
     const locale = getLocale();
 
-    if (locale !== "zh") {
-      this.speakLocally(clipId, locale, seq);
-      return;
-    }
-
-    const buffer = await this.loadVoiceBuffer(clipId);
+    const buffer = await this.loadVoiceBuffer(clipId, locale);
     if (
-      !buffer ||
       seq !== this.voicePlaySeq ||
       !this.voiceEnabled ||
-      getLocale() !== "zh"
+      getLocale() !== locale
     ) {
+      return;
+    }
+    if (!buffer) {
+      this.speakLocally(clipId, locale, seq);
       return;
     }
 
@@ -455,12 +488,57 @@ export class StudioAudioCoach {
     }
   }
 
-  private loadVoiceBuffer(clipId: VoiceClipId): Promise<AudioBuffer | null> {
-    const cached = this.decodedCache.get(clipId);
+  private fetchVoiceBytes(
+    clipId: VoiceClipId,
+    locale: Locale,
+  ): Promise<ArrayBuffer | null> {
+    const cacheKey = `${locale}:${clipId}` as const;
+    const cached = this.rawCache.get(cacheKey);
     if (cached) {
       return Promise.resolve(cached);
     }
-    const pending = this.pendingLoads.get(clipId);
+    const pending = this.pendingRawLoads.get(cacheKey);
+    if (pending) {
+      return pending;
+    }
+
+    const fetchPromise = (async (): Promise<ArrayBuffer | null> => {
+      try {
+        const response = await fetch(
+          resolveVersionedVoiceClipUrl(clipId, import.meta.url, locale),
+          {
+            cache: "force-cache",
+          },
+        );
+        if (!response.ok) {
+          return null;
+        }
+        const arrayBuf = await response.arrayBuffer();
+        if (!this.decodedCache.has(cacheKey)) {
+          this.rawCache.set(cacheKey, arrayBuf);
+        }
+        return arrayBuf;
+      } catch {
+        return null;
+      } finally {
+        this.pendingRawLoads.delete(cacheKey);
+      }
+    })();
+
+    this.pendingRawLoads.set(cacheKey, fetchPromise);
+    return fetchPromise;
+  }
+
+  private loadVoiceBuffer(
+    clipId: VoiceClipId,
+    locale: Locale,
+  ): Promise<AudioBuffer | null> {
+    const cacheKey = `${locale}:${clipId}` as const;
+    const cached = this.decodedCache.get(cacheKey);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+    const pending = this.pendingLoads.get(cacheKey);
     if (pending) {
       return pending;
     }
@@ -471,27 +549,22 @@ export class StudioAudioCoach {
         if (!ctx) {
           return null;
         }
-        const response = await fetch(
-          resolveVersionedVoiceClipUrl(clipId, import.meta.url),
-          {
-            cache: "force-cache",
-          },
-        );
-        if (!response.ok) {
+        const arrayBuf = await this.fetchVoiceBytes(clipId, locale);
+        if (!arrayBuf) {
           return null;
         }
-        const arrayBuf = await response.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
-        this.decodedCache.set(clipId, decoded);
+        this.decodedCache.set(cacheKey, decoded);
+        this.rawCache.delete(cacheKey);
         return decoded;
       } catch {
         return null;
       } finally {
-        this.pendingLoads.delete(clipId);
+        this.pendingLoads.delete(cacheKey);
       }
     })();
 
-    this.pendingLoads.set(clipId, loadPromise);
+    this.pendingLoads.set(cacheKey, loadPromise);
     return loadPromise;
   }
 

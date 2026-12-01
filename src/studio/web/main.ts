@@ -54,9 +54,12 @@ import {
   updateNeckWriteOverlayVisualState,
 } from "./overlay.js";
 import {
+  type PosePreloadProgress,
   closeCachedPoseLandmarker,
   detectPoseForVideo,
   getPoseLandmarker,
+  isPoseLandmarkerReady,
+  preloadPoseLandmarker,
 } from "./pose.js";
 import { ExerciseSession, type SessionSnapshot } from "./session.js";
 
@@ -134,11 +137,15 @@ const stagePlaceholderEl = mustGetElement<HTMLDivElement>("stage-placeholder");
 const stageBadgeEl = mustGetElement<HTMLSpanElement>("stage-badge");
 const stageTitleEl = mustGetElement<HTMLHeadingElement>("stage-title");
 const stageDescEl = mustGetElement<HTMLParagraphElement>("stage-desc");
+const stagePreloadEl = optionalGetElement<HTMLDivElement>("stage-preload");
+const stagePreloadFillEl = optionalGetElement<HTMLDivElement>("stage-preload-fill");
+const stagePreloadTextEl = optionalGetElement<HTMLParagraphElement>("stage-preload-text");
 const hudBannerEl = mustGetElement<HTMLDivElement>("hud-banner");
 const hudGuidanceEl = mustGetElement<HTMLParagraphElement>("hud-guidance");
 const mobileLiveHudEl = optionalGetElement<HTMLDivElement>("mobile-live-hud");
 const mobileLiveExerciseEl = optionalGetElement<HTMLSpanElement>("mobile-live-exercise");
 const mobileLiveRepsEl = optionalGetElement<HTMLSpanElement>("mobile-live-reps");
+const stageDemoCardEl = optionalGetElement<HTMLElement>("stage-demo-card");
 const staticHomeLinkEl = optionalGetElement<HTMLAnchorElement>("static-home-link");
 const langSelectEl = optionalGetElement<HTMLSelectElement>("lang-select");
 const cameraFlipBtnEl = optionalGetElement<HTMLButtonElement>("camera-flip-btn");
@@ -258,6 +265,15 @@ let currentSessionBreakId: string | null = null;
 let pendingStartPromise: Promise<void> | null = null;
 let pendingStartAttemptId: string | null = null;
 
+type PreloadStatus = "loading" | "ready" | "failed";
+let preloadStatus: PreloadStatus = "loading";
+let preloadProgress: PosePreloadProgress = {
+  stage: "engine",
+  progress: 0.04,
+};
+let preloadSeq = 0;
+let pendingIdleNotice: string | undefined;
+
 function isTriggerMode(value: unknown): value is TriggerMode {
   return value === "token" || value === "interval" || value === "hybrid";
 }
@@ -293,20 +309,22 @@ function getIdleStartButtonLabel(): string {
 }
 
 function updateStartButtonIdleLabel(): void {
-  if (viewState === "idle") {
+  if (viewState === "idle" && preloadStatus === "ready") {
     startBtnEl.textContent = getIdleStartButtonLabel();
   }
 }
 
 function updateModeBadge(): void {
   if (isStaticRuntime) {
-    modeBadgeEl.textContent = t("mode.static");
+    modeBadgeEl.hidden = true;
+    modeBadgeEl.textContent = "";
     modeBadgeEl.classList.remove("badge-break");
     modeBadgeEl.title = "";
     return;
   }
   const staleText = getStaleUrlNoticeText();
   if (staleText !== null) {
+    modeBadgeEl.hidden = false;
     if (activeBreakId) {
       modeBadgeEl.textContent = t("mode.staleWithActive", {
         breakId: activeBreakId,
@@ -318,19 +336,23 @@ function updateModeBadge(): void {
     }
     modeBadgeEl.title = staleText;
   } else if (activeBreakId) {
+    modeBadgeEl.hidden = false;
     modeBadgeEl.textContent = t("mode.activeBreak", { breakId: activeBreakId });
     modeBadgeEl.classList.add("badge-break");
     modeBadgeEl.title = "";
   } else if (rawBreakId !== null) {
+    modeBadgeEl.hidden = false;
     modeBadgeEl.textContent = t("mode.invalidBreak");
     modeBadgeEl.classList.remove("badge-break");
     modeBadgeEl.title = "";
   } else if (daemonMode) {
+    modeBadgeEl.hidden = false;
     modeBadgeEl.textContent = t("mode.daemonConnected");
     modeBadgeEl.classList.remove("badge-break");
     modeBadgeEl.title = "";
   } else {
-    modeBadgeEl.textContent = t("mode.prototype");
+    modeBadgeEl.hidden = true;
+    modeBadgeEl.textContent = "";
     modeBadgeEl.classList.remove("badge-break");
     modeBadgeEl.title = "";
   }
@@ -648,7 +670,7 @@ function applyDaemonStatus(status: DaemonStatusResponse): boolean {
     updateSnoozeButtonVisibility();
     updateStartButtonIdleLabel();
     renderScheduleControls();
-    if (viewState === "idle") {
+    if (viewState === "idle" && preloadStatus === "ready") {
       stageDescEl.textContent = buildIdleDescription();
     } else if (viewState === "paused") {
       stageDescEl.textContent = t("msg.tabHidden");
@@ -735,7 +757,11 @@ function applyDaemonStatus(status: DaemonStatusResponse): boolean {
   renderScheduleControls();
 
   const staleText = getStaleUrlNoticeText();
-  if (viewState === "idle" && (!hasCustomIdleDesc || staleText !== null)) {
+  if (
+    viewState === "idle" &&
+    preloadStatus === "ready" &&
+    (!hasCustomIdleDesc || staleText !== null)
+  ) {
     stageDescEl.textContent = buildIdleDescription();
   } else if (viewState === "paused" && staleText !== null) {
     stageDescEl.textContent = `${staleText} ${t("msg.tabHidden")}`;
@@ -1332,7 +1358,7 @@ function applyLocaleToUi(locale: Locale): void {
       }
       hudGuidanceEl.textContent = formatGuidance(def.startGuidance);
     }
-    if (audioCoach.isVoiceEnabled() && locale === "zh") {
+    if (audioCoach.isVoiceEnabled()) {
       void audioCoach.preloadExercise(selectedExerciseId, def.targetReps);
     }
   } else if (viewState === "completed") {
@@ -1367,7 +1393,95 @@ function applyLocaleToUi(locale: Locale): void {
       exerciseSelectorHintEl.textContent = t("selector.switchAnytime");
     }
   } else {
+    if (audioCoach.isVoiceEnabled()) {
+      void audioCoach.prefetchExerciseAudio(selectedExerciseId, def.targetReps);
+    }
     setViewState(viewState);
+  }
+}
+
+function formatPreloadProgressText(progress: PosePreloadProgress): string {
+  const pct = Math.max(0, Math.min(100, Math.round(progress.progress * 100)));
+  if (progress.stage === "engine") {
+    return t("stage.preloadEngine", { pct });
+  }
+  if (progress.stage === "model") {
+    return t("stage.preloadModel", { pct });
+  }
+  return t("stage.preloadInit", { pct });
+}
+
+function renderIdlePreloadProgress(): void {
+  const pct = Math.max(
+    0,
+    Math.min(100, Math.round(preloadProgress.progress * 100)),
+  );
+  if (stagePreloadEl) {
+    stagePreloadEl.hidden = false;
+    stagePreloadEl.setAttribute("aria-valuenow", String(pct));
+  }
+  if (stagePreloadFillEl) {
+    stagePreloadFillEl.style.width = `${Math.max(4, pct)}%`;
+  }
+  if (stagePreloadTextEl) {
+    stagePreloadTextEl.textContent = formatPreloadProgressText(preloadProgress);
+  }
+  if (viewState === "idle" && preloadStatus === "loading") {
+    startBtnEl.textContent = t("btn.loadingAssets", { pct });
+    startBtnEl.disabled = true;
+  }
+}
+
+async function runInitialPreload(): Promise<void> {
+  const seq = ++preloadSeq;
+  preloadStatus = "loading";
+  preloadProgress = { stage: "engine", progress: 0.04 };
+  if (viewState === "idle") {
+    setViewState("idle");
+  }
+
+  const def = getExerciseDefinition(selectedExerciseId);
+  const audioPrefetch = audioCoach.prefetchExerciseAudio(
+    selectedExerciseId,
+    def.targetReps,
+  );
+
+  try {
+    const loaded = await preloadPoseLandmarker((progress) => {
+      if (seq !== preloadSeq) {
+        return;
+      }
+      preloadProgress = progress;
+      if (viewState === "idle" && preloadStatus === "loading") {
+        renderIdlePreloadProgress();
+      }
+    });
+    if (seq !== preloadSeq) {
+      return;
+    }
+    activeDelegate = loaded.delegate;
+    // Voice clips run in parallel and are tiny (~200 KB total), so give them
+    // a brief bounded window to finish before unlocking Start.
+    await Promise.race([
+      audioPrefetch,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 1_500)),
+    ]);
+    if (seq !== preloadSeq) {
+      return;
+    }
+    preloadStatus = "ready";
+    preloadProgress = { stage: "ready", progress: 1 };
+    if (viewState === "idle") {
+      setViewState("idle");
+    }
+  } catch {
+    if (seq !== preloadSeq) {
+      return;
+    }
+    preloadStatus = "failed";
+    if (viewState === "idle") {
+      setViewState("idle");
+    }
   }
 }
 
@@ -1395,6 +1509,7 @@ function init(): void {
   renderExerciseSelector();
   renderExerciseDetails(getExerciseDefinition(selectedExerciseId));
   setViewState("idle");
+  void runInitialPreload();
 
   langSelectEl?.addEventListener("change", () => {
     const next = normalizeLocale(langSelectEl.value);
@@ -1435,13 +1550,24 @@ function init(): void {
   voiceToggleBtnEl?.addEventListener("click", () => {
     audioCoach.setVoiceEnabled(!audioCoach.isVoiceEnabled());
     renderAudioToggleButtons();
-    if (audioCoach.isVoiceEnabled() && viewState === "active") {
+    if (audioCoach.isVoiceEnabled()) {
       const def = getExerciseDefinition(selectedExerciseId);
-      void audioCoach.preloadExercise(selectedExerciseId, def.targetReps);
+      if (viewState === "active") {
+        void audioCoach.preloadExercise(selectedExerciseId, def.targetReps);
+      } else {
+        void audioCoach.prefetchExerciseAudio(selectedExerciseId, def.targetReps);
+      }
     }
   });
 
   startBtnEl.addEventListener("click", () => {
+    if (viewState === "idle" && preloadStatus === "loading") {
+      return;
+    }
+    if (viewState === "idle" && preloadStatus === "failed") {
+      void runInitialPreload();
+      return;
+    }
     void beginSession();
   });
 
@@ -1495,14 +1621,20 @@ function init(): void {
       currentAttemptId = null;
       currentSessionBreakId = null;
     }
+    preloadSeq += 1;
     void closeCachedPoseLandmarker();
   };
 
   window.addEventListener("pagehide", handleExit);
   window.addEventListener("beforeunload", handleExit);
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && (viewState === "preparing" || viewState === "active")) {
-      pauseForVisibilityLoss();
+    if (event.persisted) {
+      if (viewState === "preparing" || viewState === "active") {
+        pauseForVisibilityLoss();
+      }
+      if (!isPoseLandmarkerReady() && preloadStatus !== "loading") {
+        void runInitialPreload();
+      }
     }
   });
 }
@@ -1784,9 +1916,13 @@ function renderExerciseSelector(): void {
           return;
         }
         selectedExerciseId = item.id;
+        pendingIdleNotice = undefined;
         renderExerciseSelector();
         renderExerciseDetails(item);
         setViewState("idle");
+        if (audioCoach.isVoiceEnabled()) {
+          void audioCoach.prefetchExerciseAudio(item.id, item.targetReps);
+        }
       });
 
       grid.append(btn);
@@ -1844,8 +1980,21 @@ function renderExerciseGuide(def: ExerciseDefinition): void {
   }
 }
 
+function updateStageDemoVisibility(): void {
+  if (!stageDemoCardEl) {
+    return;
+  }
+  const showDemo = selectedExerciseId === "iron-shoulder";
+  stageDemoCardEl.hidden = !showDemo;
+  stageDemoCardEl.classList.toggle(
+    "is-below-mobile-hud",
+    showDemo && viewState === "active",
+  );
+}
+
 function renderExerciseDetails(def: ExerciseDefinition): void {
   renderExerciseGuide(def);
+  updateStageDemoVisibility();
   updateCounters(0, def.targetReps, 0, t("phase.notStarted"));
 }
 
@@ -1913,12 +2062,16 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
       selectedExerciseId === "neck-write",
     );
   }
+  updateStageDemoVisibility();
   if (nextState !== "active") {
     lastSessionSnapshot = null;
     delete hudBannerEl.dataset.tone;
     delete phaseBadgeEl.dataset.tone;
   }
   stagePlaceholderEl.hidden = nextState === "active";
+  if (stagePreloadEl) {
+    stagePreloadEl.hidden = true;
+  }
   summaryCardEl.hidden = nextState !== "completed";
   if (nextState !== "completed") {
     lastCompletedSummary = null;
@@ -1932,22 +2085,54 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
 
   switch (nextState) {
     case "idle": {
-      hasCustomIdleDesc = detailMessage !== undefined;
-      stageBadgeEl.textContent = t("stage.idleBadge");
-      stageBadgeEl.dataset.tone = "neutral";
-      stageTitleEl.textContent = t("stage.idleTitle", { name: loc.name });
-      stageDescEl.textContent = buildIdleDescription(detailMessage);
-      startBtnEl.textContent = getIdleStartButtonLabel();
-      updateCounters(0, def.targetReps, 0, t("phase.notStarted"));
+      if (detailMessage !== undefined) {
+        pendingIdleNotice = detailMessage;
+      }
+      if (preloadStatus === "loading") {
+        hasCustomIdleDesc = false;
+        stageBadgeEl.textContent = t("stage.preloadBadge");
+        stageBadgeEl.dataset.tone = "sky";
+        stageTitleEl.textContent = t("stage.preloadTitle");
+        stageDescEl.textContent = isStaticRuntime
+          ? t("stage.preloadDescStatic")
+          : t("stage.preloadDescLocal");
+        renderIdlePreloadProgress();
+        updateCounters(0, def.targetReps, 0, t("phase.loading"));
+      } else if (preloadStatus === "failed") {
+        hasCustomIdleDesc = false;
+        stageBadgeEl.textContent = t("stage.preloadErrorBadge");
+        stageBadgeEl.dataset.tone = "coral";
+        stageTitleEl.textContent = t("stage.preloadErrorTitle");
+        stageDescEl.textContent = t("stage.preloadErrorDesc");
+        startBtnEl.textContent = t("btn.retryPreload");
+        startBtnEl.disabled = snoozeInFlight;
+        updateCounters(0, def.targetReps, 0, t("phase.stopped"));
+      } else {
+        const notice = detailMessage ?? pendingIdleNotice;
+        pendingIdleNotice = undefined;
+        hasCustomIdleDesc = notice !== undefined;
+        stageBadgeEl.textContent = t("stage.idleBadge");
+        stageBadgeEl.dataset.tone = "mint";
+        stageTitleEl.textContent = t("stage.idleTitle", { name: loc.name });
+        stageDescEl.textContent = buildIdleDescription(notice);
+        startBtnEl.textContent = getIdleStartButtonLabel();
+        startBtnEl.disabled = snoozeInFlight;
+        updateCounters(0, def.targetReps, 0, t("phase.notStarted"));
+      }
       break;
     }
     case "preparing": {
       stageBadgeEl.textContent = t("stage.loadingBadge");
       stageBadgeEl.dataset.tone = "sky";
-      stageTitleEl.textContent = t("stage.loadingTitle");
-      stageDescEl.textContent = isStaticRuntime
-        ? t("stage.loadingDescStatic")
-        : t("stage.loadingDescLocal");
+      if (isPoseLandmarkerReady()) {
+        stageTitleEl.textContent = t("stage.openingCameraTitle");
+        stageDescEl.textContent = t("stage.openingCameraDesc");
+      } else {
+        stageTitleEl.textContent = t("stage.loadingTitle");
+        stageDescEl.textContent = isStaticRuntime
+          ? t("stage.loadingDescStatic")
+          : t("stage.loadingDescLocal");
+      }
       updateCounters(0, def.targetReps, 0, t("phase.loading"));
       break;
     }
@@ -1992,7 +2177,12 @@ function setViewState(nextState: StudioViewState, detailMessage?: string): void 
 }
 
 async function beginSession(): Promise<void> {
-  if (snoozeInFlight || viewState === "preparing" || viewState === "active") {
+  if (
+    snoozeInFlight ||
+    preloadStatus === "loading" ||
+    viewState === "preparing" ||
+    viewState === "active"
+  ) {
     return;
   }
 
@@ -2834,7 +3024,8 @@ async function handleSnoozeClick(): Promise<void> {
     const busy = viewState === "preparing" || viewState === "active";
     updateSelectorDisabled(viewState === "preparing");
     snoozeBtnEl.disabled = false;
-    startBtnEl.disabled = busy;
+    startBtnEl.disabled =
+      busy || (viewState === "idle" && preloadStatus === "loading");
     updateSnoozeButtonVisibility();
   }
 }

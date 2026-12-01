@@ -53,6 +53,23 @@ async function copyJsTree(srcDir, destDir) {
   return count;
 }
 
+async function copyMp3Tree(srcDir, destDir) {
+  let count = 0;
+  await mkdir(destDir, { recursive: true });
+  const entries = await readdir(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      count += await copyMp3Tree(srcPath, destPath);
+    } else if (entry.isFile() && entry.name.endsWith(".mp3")) {
+      await copyFile(srcPath, destPath);
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function injectStaticRuntimeMeta(html) {
   const metaTag = '    <meta name="tokenmove-runtime" content="static" />';
   if (html.includes('name="tokenmove-runtime"')) {
@@ -96,6 +113,9 @@ function buildCloudflareHeaders() {
     "  Cache-Control: public, max-age=86400",
     "",
     "/studio/audio/*.mp3",
+    "  Cache-Control: public, max-age=86400",
+    "",
+    "/studio/audio/*/*.mp3",
     "  Cache-Control: public, max-age=86400",
     "",
   ].join("\n");
@@ -155,30 +175,26 @@ export async function exportStaticStudio(options = {}) {
   );
   fileCount += 3;
 
-  // 3. Author Douyin QR image & Pose model
+  // 3. Static images & Pose model
   await copyFile(
     path.join(publicDir, "images", "author-douyin-qr.png"),
     path.join(outDir, "images", "author-douyin-qr.png"),
   );
   await copyFile(
+    path.join(publicDir, "images", "iron-shoulder-demo.gif"),
+    path.join(outDir, "images", "iron-shoulder-demo.gif"),
+  );
+  await copyFile(
     path.join(publicDir, "models", "pose_landmarker_lite.task"),
     path.join(outDir, "models", "pose_landmarker_lite.task"),
   );
-  fileCount += 2;
+  fileCount += 3;
 
-  // 4. All voice MP3 clips
-  const audioEntries = await readdir(path.join(publicDir, "audio"), {
-    withFileTypes: true,
-  });
-  for (const entry of audioEntries) {
-    if (entry.isFile() && entry.name.endsWith(".mp3")) {
-      await copyFile(
-        path.join(publicDir, "audio", entry.name),
-        path.join(outDir, "audio", entry.name),
-      );
-      fileCount += 1;
-    }
-  }
+  // 4. All voice MP3 clips (zh + localized subdirectories)
+  fileCount += await copyMp3Tree(
+    path.join(publicDir, "audio"),
+    path.join(outDir, "audio"),
+  );
 
   // 5. Compiled web JS (excluding .map)
   fileCount += await copyJsTree(builtWebDir, path.join(outDir, "app"));

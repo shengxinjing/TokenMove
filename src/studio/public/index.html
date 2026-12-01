@@ -78,7 +78,7 @@
           </button>
           <span class="pill pill-mint" data-i18n="topbar.offline">100% 本地离线</span>
           <span id="daemon-status-badge" class="pill pill-muted" hidden></span>
-          <span id="mode-badge" class="pill pill-muted">原型模式</span>
+          <span id="mode-badge" class="pill pill-muted" hidden></span>
           <button
             id="author-modal-btn"
             type="button"
@@ -105,6 +105,21 @@
               <span id="mobile-live-exercise" class="mobile-live-exercise">下巴写米</span>
               <span id="mobile-live-reps" class="mobile-live-reps">0 / 10</span>
             </div>
+
+            <figure id="stage-demo-card" class="stage-demo-card" hidden>
+              <img
+                id="stage-demo-img"
+                class="stage-demo-gif"
+                src="./images/iron-shoulder-demo.gif"
+                width="240"
+                height="240"
+                alt="鸡哥铁山靠动作示范动画"
+                data-i18n-alt="stage.demoIronShoulderAlt"
+              />
+              <figcaption class="stage-demo-caption" data-i18n="stage.demoCaption">
+                动作示范
+              </figcaption>
+            </figure>
 
             <div id="stage-placeholder" class="stage-overlay">
               <div class="stage-overlay-inner">
@@ -147,11 +162,26 @@
                     <path d="M43.5 45.5c1.5 3.2 7.5 3.2 9 0" stroke="#1e3f36" stroke-width="2.2" stroke-linecap="round" />
                   </svg>
                 </div>
-                <span id="stage-badge" class="stage-badge" data-tone="neutral">待启动</span>
-                <h2 id="stage-title" class="stage-title">准备开始动作核验</h2>
+                <span id="stage-badge" class="stage-badge" data-tone="sky">资源加载中</span>
+                <h2 id="stage-title" class="stage-title">正在加载动作识别资源</h2>
                 <p id="stage-desc" class="stage-desc">
-                  仅在点击开始按钮后请求摄像头权限（只取视频，不申请麦克风）。
+                  首次进入先加载本地模型与语音资源，完成后点击即可直接开玩。
                 </p>
+
+                <div
+                  id="stage-preload"
+                  class="stage-preload"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="4"
+                  aria-live="polite"
+                >
+                  <div class="stage-preload-track">
+                    <div id="stage-preload-fill" class="stage-preload-fill"></div>
+                  </div>
+                  <p id="stage-preload-text" class="stage-preload-text">正在准备识别引擎...</p>
+                </div>
 
                 <div id="summary-card" class="summary-card" hidden>
                   <h3 id="summary-title" class="summary-title">已完成</h3>
@@ -169,8 +199,13 @@
                 </div>
 
                 <div class="stage-actions">
-                  <button id="start-btn" type="button" class="btn btn-primary stage-start-btn">
-                    开始摄像头验证
+                  <button
+                    id="start-btn"
+                    type="button"
+                    class="btn btn-primary stage-start-btn"
+                    disabled
+                  >
+                    资源加载中...
                   </button>
                   <button id="snooze-btn" type="button" class="btn btn-secondary stage-snooze-btn" hidden>
                     稍后提醒
