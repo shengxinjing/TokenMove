@@ -100,7 +100,7 @@ export const VOICE_CLIP_DEFINITIONS: readonly VoiceClipDefinition[] = [
   {
     id: "start-iron-shoulder",
     filename: "start-iron-shoulder.mp3",
-    text: "开始铁山靠热身！先坐正校准，跟着节奏左右发力顶肩靠击，共二十次，展示两年半功底！",
+    text: "开始铁山靠热身！先静止校准，踩准节奏肩膀先往上顶、再往下顶，共二十次，展示两年半功底！",
     context: START_CONTEXT,
   },
   {
@@ -253,7 +253,7 @@ export const LOCALIZED_VOICE_SCRIPTS: Readonly<
     "start-air-shot":
       "Starting air jump shot! Load the ball at your chest, flick overhead to shoot, fifteen swishes let's go!",
     "start-iron-shoulder":
-      "Starting iron shoulder bump! Center yourself, then bump your shoulders left and right to the rhythm. Twenty reps!",
+      "Starting iron shoulder pop! Hold still to calibrate, then pop your shoulders up and drive them down on the beat. Twenty reps!",
     "start-kamehameha":
       "Starting Kamehameha blast! Cup both hands at your side to charge the orb, then thrust forward to fire. Ten blasts!",
     "start-ultraman-beam":
@@ -292,7 +292,7 @@ export const LOCALIZED_VOICE_SCRIPTS: Readonly<
     "start-air-shot":
       "エアシュートを始めます！胸の前で構えて頭上へきれいにシュート、十五本決めましょう！",
     "start-iron-shoulder":
-      "鉄山靠を始めます！まず正面で校正し、リズムよく左右へ肩を突き出しましょう。二十発です！",
+      "鉄山靠を始めます！まず静止して校正し、リズムに合わせて肩を上へ突き上げてから下へ落とし込みましょう。二十回です！",
     "start-kamehameha":
       "かめはめ波を始めます！両手を横で構えて気を溜め、前へ一気に放出！十発いきましょう！",
     "start-ultraman-beam":
@@ -331,7 +331,7 @@ export const LOCALIZED_VOICE_SCRIPTS: Readonly<
     "start-air-shot":
       "에어 점프슛을 시작합니다! 가슴 앞에서 공을 잡고 머리 위로 부드럽게 슛하세요. 총 열다섯 골!",
     "start-iron-shoulder":
-      "철산고를 시작합니다! 정면 보정 후 리듬에 맞춰 좌우로 어깨를 힘차게 밀어 보세요. 총 스무 번!",
+      "철산고를 시작합니다! 잠시 멈춰 보정한 뒤 리듬에 맞춰 어깨를 위로 톡 올렸다 아래로 꾹 내려 주세요. 총 스무 번!",
     "start-kamehameha":
       "에네르기파를 시작합니다! 양손을 옆구리에 모아 기를 충전하고 앞으로 힘껏 발사하세요. 총 열 발!",
     "start-ultraman-beam":

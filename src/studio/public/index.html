@@ -107,115 +107,110 @@
             </div>
 
             <div id="stage-placeholder" class="stage-overlay">
-              <div class="stage-mascot" aria-hidden="true">
-                <svg viewBox="0 0 96 96" width="84" height="84" fill="none">
-                  <!-- Soft cloud shadow -->
-                  <ellipse cx="48" cy="86" rx="26" ry="5.5" fill="#c7e5d6" />
-                  <!-- Floating sparkles -->
-                  <path d="M16 26l2-5 2 5 5 2-5 2-2 5-2-5-5-2z" fill="#fbbf24" stroke="#1e3f36" stroke-width="1.6" stroke-linejoin="round" />
-                  <circle cx="80" cy="24" r="3.5" fill="#38bdf8" stroke="#1e3f36" stroke-width="1.6" />
-                  <circle cx="82" cy="64" r="2.6" fill="#ff7552" stroke="#1e3f36" stroke-width="1.5" />
-                  <!-- Little leaf sprout on top -->
-                  <path d="M48 19c0-5 2-9 6-11 0 5-2 9-6 11z" fill="#22cf96" stroke="#1e3f36" stroke-width="2.2" stroke-linejoin="round" />
-                  <path d="M48 19c-2-4-6-6-10-6 2 4 6 6 10 6z" fill="#6ee7b7" stroke="#1e3f36" stroke-width="2.2" stroke-linejoin="round" />
-                  <!-- Waving arms -->
-                  <path d="M27 57c-8-3-13-10-12-16" stroke="#1e3f36" stroke-width="6.5" stroke-linecap="round" />
-                  <path d="M27 57c-8-3-13-10-12-16" stroke="#fff1e2" stroke-width="2.6" stroke-linecap="round" />
-                  <path d="M69 57c8-3 13-10 12-16" stroke="#1e3f36" stroke-width="6.5" stroke-linecap="round" />
-                  <path d="M69 57c8-3 13-10 12-16" stroke="#fff1e2" stroke-width="2.6" stroke-linecap="round" />
-                  <!-- Mint sporty body -->
-                  <rect x="27" y="50" width="42" height="31" rx="16" fill="#22cf96" stroke="#1e3f36" stroke-width="2.6" />
-                  <!-- Token badge on chest -->
-                  <circle cx="48" cy="66" r="7.5" fill="#fef3c7" stroke="#1e3f36" stroke-width="2" />
-                  <path d="M45 66l2.2 2.2 4.3-4.6" stroke="#0ea472" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-                  <!-- Round peach-cream head -->
-                  <circle cx="48" cy="38" r="20" fill="#fff1e2" stroke="#1e3f36" stroke-width="2.6" />
-                  <!-- Sporty coral headband -->
-                  <path d="M29.5 32.5c5.5-4.2 31.5-4.2 37 0" stroke="#ff7552" stroke-width="6.5" stroke-linecap="round" />
-                  <path d="M29.2 29.6c6-3.8 31.6-3.8 37.6 0" stroke="#1e3f36" stroke-width="2" stroke-linecap="round" />
-                  <path d="M29.2 35.4c6-3.6 31.6-3.6 37.6 0" stroke="#1e3f36" stroke-width="2" stroke-linecap="round" />
-                  <!-- Happy eyes -->
-                  <circle cx="41" cy="40.5" r="2.6" fill="#1e3f36" />
-                  <circle cx="55" cy="40.5" r="2.6" fill="#1e3f36" />
-                  <circle cx="41.8" cy="39.6" r="0.9" fill="#ffffff" />
-                  <circle cx="55.8" cy="39.6" r="0.9" fill="#ffffff" />
-                  <!-- Rosy cheeks -->
-                  <ellipse cx="35.5" cy="44.5" rx="3.4" ry="2.1" fill="#ff9aa2" opacity="0.78" />
-                  <ellipse cx="60.5" cy="44.5" rx="3.4" ry="2.1" fill="#ff9aa2" opacity="0.78" />
-                  <!-- Cheerful smile -->
-                  <path d="M43.5 45.5c1.5 3.2 7.5 3.2 9 0" stroke="#1e3f36" stroke-width="2.2" stroke-linecap="round" />
-                </svg>
-              </div>
-              <span id="stage-badge" class="stage-badge" data-tone="neutral">待启动</span>
-              <h2 id="stage-title" class="stage-title">准备开始动作核验</h2>
-              <p id="stage-desc" class="stage-desc">
-                仅在点击开始按钮后请求摄像头权限（只取视频，不申请麦克风）。
-              </p>
-            </div>
+              <div class="stage-overlay-inner">
+                <div class="stage-mascot" aria-hidden="true">
+                  <svg viewBox="0 0 96 96" width="74" height="74" fill="none">
+                    <!-- Soft cloud shadow -->
+                    <ellipse cx="48" cy="86" rx="26" ry="5.5" fill="#c7e5d6" />
+                    <!-- Floating sparkles -->
+                    <path d="M16 26l2-5 2 5 5 2-5 2-2 5-2-5-5-2z" fill="#fbbf24" stroke="#1e3f36" stroke-width="1.6" stroke-linejoin="round" />
+                    <circle cx="80" cy="24" r="3.5" fill="#38bdf8" stroke="#1e3f36" stroke-width="1.6" />
+                    <circle cx="82" cy="64" r="2.6" fill="#ff7552" stroke="#1e3f36" stroke-width="1.5" />
+                    <!-- Little leaf sprout on top -->
+                    <path d="M48 19c0-5 2-9 6-11 0 5-2 9-6 11z" fill="#22cf96" stroke="#1e3f36" stroke-width="2.2" stroke-linejoin="round" />
+                    <path d="M48 19c-2-4-6-6-10-6 2 4 6 6 10 6z" fill="#6ee7b7" stroke="#1e3f36" stroke-width="2.2" stroke-linejoin="round" />
+                    <!-- Waving arms -->
+                    <path d="M27 57c-8-3-13-10-12-16" stroke="#1e3f36" stroke-width="6.5" stroke-linecap="round" />
+                    <path d="M27 57c-8-3-13-10-12-16" stroke="#fff1e2" stroke-width="2.6" stroke-linecap="round" />
+                    <path d="M69 57c8-3 13-10 12-16" stroke="#1e3f36" stroke-width="6.5" stroke-linecap="round" />
+                    <path d="M69 57c8-3 13-10 12-16" stroke="#fff1e2" stroke-width="2.6" stroke-linecap="round" />
+                    <!-- Mint sporty body -->
+                    <rect x="27" y="50" width="42" height="31" rx="16" fill="#22cf96" stroke="#1e3f36" stroke-width="2.6" />
+                    <!-- Token badge on chest -->
+                    <circle cx="48" cy="66" r="7.5" fill="#fef3c7" stroke="#1e3f36" stroke-width="2" />
+                    <path d="M45 66l2.2 2.2 4.3-4.6" stroke="#0ea472" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                    <!-- Round peach-cream head -->
+                    <circle cx="48" cy="38" r="20" fill="#fff1e2" stroke="#1e3f36" stroke-width="2.6" />
+                    <!-- Sporty coral headband -->
+                    <path d="M29.5 32.5c5.5-4.2 31.5-4.2 37 0" stroke="#ff7552" stroke-width="6.5" stroke-linecap="round" />
+                    <path d="M29.2 29.6c6-3.8 31.6-3.8 37.6 0" stroke="#1e3f36" stroke-width="2" stroke-linecap="round" />
+                    <path d="M29.2 35.4c6-3.6 31.6-3.6 37.6 0" stroke="#1e3f36" stroke-width="2" stroke-linecap="round" />
+                    <!-- Happy eyes -->
+                    <circle cx="41" cy="40.5" r="2.6" fill="#1e3f36" />
+                    <circle cx="55" cy="40.5" r="2.6" fill="#1e3f36" />
+                    <circle cx="41.8" cy="39.6" r="0.9" fill="#ffffff" />
+                    <circle cx="55.8" cy="39.6" r="0.9" fill="#ffffff" />
+                    <!-- Rosy cheeks -->
+                    <ellipse cx="35.5" cy="44.5" rx="3.4" ry="2.1" fill="#ff9aa2" opacity="0.78" />
+                    <ellipse cx="60.5" cy="44.5" rx="3.4" ry="2.1" fill="#ff9aa2" opacity="0.78" />
+                    <!-- Cheerful smile -->
+                    <path d="M43.5 45.5c1.5 3.2 7.5 3.2 9 0" stroke="#1e3f36" stroke-width="2.2" stroke-linecap="round" />
+                  </svg>
+                </div>
+                <span id="stage-badge" class="stage-badge" data-tone="neutral">待启动</span>
+                <h2 id="stage-title" class="stage-title">准备开始动作核验</h2>
+                <p id="stage-desc" class="stage-desc">
+                  仅在点击开始按钮后请求摄像头权限（只取视频，不申请麦克风）。
+                </p>
 
-            <div id="hud-banner" class="hud-banner" hidden aria-live="polite">
-              <span class="hud-dot" aria-hidden="true"></span>
-              <p id="hud-guidance" class="hud-guidance">双手自然放下，准备开始</p>
-            </div>
-          </div>
-
-          <div class="stage-bottom">
-            <section class="panel panel-progress">
-              <div class="panel-header">
-                <h2 class="panel-title" data-i18n="panel.progress">实时进度</h2>
-                <span id="phase-badge" class="pill pill-muted">未开始</span>
-              </div>
-
-              <div class="progress-body">
-                <div class="progress-meter">
-                  <div class="rep-row">
-                    <span id="rep-count" class="rep-count">0</span>
-                    <span id="rep-target" class="rep-target">/ 10</span>
-                  </div>
-
-                  <div class="progress-track" aria-hidden="true">
-                    <div id="progress-fill" class="progress-fill"></div>
-                  </div>
+                <div id="summary-card" class="summary-card" hidden>
+                  <h3 id="summary-title" class="summary-title">已完成</h3>
+                  <p id="summary-meta" class="summary-meta"></p>
+                  <p id="summary-note" class="summary-note"></p>
+                  <button
+                    id="retry-sync-btn"
+                    type="button"
+                    class="btn btn-secondary btn-compact"
+                    hidden
+                    data-i18n="btn.retrySync"
+                  >
+                    重试核销
+                  </button>
                 </div>
 
-                <div class="actions">
-                  <button id="start-btn" type="button" class="btn btn-primary">
+                <div class="stage-actions">
+                  <button id="start-btn" type="button" class="btn btn-primary stage-start-btn">
                     开始摄像头验证
                   </button>
-                  <button id="cancel-btn" type="button" class="btn btn-danger" hidden data-i18n="btn.cancel">
-                    停止并释放摄像头
-                  </button>
-                  <button id="snooze-btn" type="button" class="btn btn-secondary" hidden>
+                  <button id="snooze-btn" type="button" class="btn btn-secondary stage-snooze-btn" hidden>
                     稍后提醒
                   </button>
                 </div>
               </div>
+            </div>
 
-              <div id="summary-card" class="summary-card" hidden>
-                <h3 id="summary-title" class="summary-title">已完成</h3>
-                <p id="summary-meta" class="summary-meta"></p>
-                <p id="summary-note" class="summary-note"></p>
-                <button
-                  id="retry-sync-btn"
-                  type="button"
-                  class="btn btn-secondary btn-compact"
-                  hidden
-                  data-i18n="btn.retrySync"
-                >
-                  重试核销
-                </button>
+            <div class="stage-hud-row">
+              <div id="hud-banner" class="hud-banner" hidden aria-live="polite">
+                <span class="hud-dot" aria-hidden="true"></span>
+                <p id="hud-guidance" class="hud-guidance">双手自然放下，准备开始</p>
               </div>
-            </section>
-
-            <section class="panel panel-guide">
-              <h2 class="panel-title" data-i18n="panel.guide">机位与步骤</h2>
-              <p id="framing-hint" class="framing-hint"></p>
-              <ol id="exercise-steps" class="exercise-steps"></ol>
-              <p class="privacy-note" data-i18n="panel.privacy">
-                视频帧与骨骼关键点只留在当前浏览器内存，完成、取消、切走标签页或超时都会立刻停止摄像头轨道。
-              </p>
-            </section>
+              <button
+                id="cancel-btn"
+                type="button"
+                class="btn btn-danger stage-cancel-btn"
+                hidden
+                data-i18n="btn.cancel"
+              >
+                停止并释放摄像头
+              </button>
+            </div>
           </div>
+
+          <section class="panel panel-progress">
+            <div class="progress-bar-head">
+              <div class="progress-title-group">
+                <h2 class="panel-title" data-i18n="panel.progress">实时进度</h2>
+                <span id="phase-badge" class="pill pill-muted">未开始</span>
+              </div>
+              <div class="rep-row">
+                <span id="rep-count" class="rep-count">0</span>
+                <span id="rep-target" class="rep-target">/ 10</span>
+              </div>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div id="progress-fill" class="progress-fill"></div>
+            </div>
+          </section>
 
           <section id="debug-panel" class="debug-panel" hidden aria-label="调试指标">
             <h2 class="debug-title">Debug Metrics</h2>
@@ -236,6 +231,15 @@
               aria-label="动作列表"
               data-i18n-aria-label="panel.exercises"
             ></div>
+          </section>
+
+          <section class="panel panel-guide">
+            <h2 class="panel-title" data-i18n="panel.guide">机位与步骤</h2>
+            <p id="framing-hint" class="framing-hint"></p>
+            <ol id="exercise-steps" class="exercise-steps"></ol>
+            <p class="privacy-note" data-i18n="panel.privacy">
+              视频帧与骨骼关键点只留在当前浏览器内存，完成、取消、切走标签页或超时都会立刻停止摄像头轨道。
+            </p>
           </section>
 
           <section id="schedule-panel" class="panel schedule-panel" hidden aria-label="提醒节奏设置" data-i18n-aria-label="panel.schedule">

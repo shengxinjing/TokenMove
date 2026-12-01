@@ -207,7 +207,7 @@ export function updateExerciseOverlayVisualState(
       );
       state.toastText = oc.ironShoulderToast(exercise.reps, combo);
       state.shoulderBumpAtMs = nowMs;
-      state.shoulderBumpDir = (exercise.metrics.lastBumpDir ?? 1) < 0 ? -1 : 1;
+      state.shoulderBumpDir = 1;
       state.shoulderCombo = combo;
     } else if (exercise.exerciseId === "kamehameha") {
       state.toastText = oc.kamehamehaToast(exercise.reps);
@@ -441,9 +441,6 @@ export function drawPoseOverlay(
           exerciseVisual.blastOriginX = rect.width * 0.5;
           exerciseVisual.blastOriginY = rect.height * 0.46;
         }
-      } else if (exercise.exerciseId === "iron-shoulder") {
-        const rawDir: -1 | 1 = (exercise.metrics.lastBumpDir ?? 1) < 0 ? -1 : 1;
-        exerciseVisual.shoulderBumpDir = mirrored ? rawDir : rawDir < 0 ? 1 : -1;
       }
     }
 
@@ -2594,176 +2591,195 @@ function drawExerciseTargetZones(
     const isCompact = height < 380 || width < 460;
     const shoulderMid = midpoint(leftShoulder, rightShoulder);
     const scale = Math.max(
-      0.05,
-      exercise.metrics.shoulderScale ??
+      0.12,
+      exercise.metrics.effectiveScale ??
+        exercise.metrics.shoulderScale ??
         aspectDistance(leftShoulder, rightShoulder, aspectRatio),
     );
-    const safeAspect = aspectRatio > 0 ? aspectRatio : 1;
-    const baselineRawX = exercise.metrics.baselineMidRawX ?? shoulderMid.x;
-    const threshold = exercise.metrics.bumpThreshold ?? 0.22;
+    const baselineMidY = exercise.metrics.baselineMidY ?? shoulderMid.y;
+    const upTargetNormY =
+      exercise.metrics.upTargetY ?? baselineMidY - 0.11 * scale;
+    const downTargetNormY =
+      exercise.metrics.downTargetY ?? baselineMidY + 0.045 * scale;
 
-    const basePt = projectPoint({
-      x: baselineRawX,
-      y: shoulderMid.y,
-      z: 0,
-      visibility: 1,
-    });
     const lsPt = projectPoint(leftShoulder);
     const rsPt = projectPoint(rightShoulder);
-    const shoulderPxW = Math.max(60, Math.abs(lsPt.x - rsPt.x));
+    const midPt = projectPoint({
+      x: shoulderMid.x,
+      y: shoulderMid.y,
+      z: 0,
+      visibility: 1,
+    });
+    const shoulderPxW = Math.max(64, Math.abs(lsPt.x - rsPt.x));
 
-    // Exact WYSIWYG target pad X for left (-1) and right (+1) shoulder bump directions.
-    const rawPadOffset = ((threshold + 0.56) * scale) / safeAspect;
-    const leftPadTarget = projectPoint({
-      x: baselineRawX + rawPadOffset,
-      y: shoulderMid.y,
-      z: 0,
-      visibility: 1,
-    });
-    const rightPadTarget = projectPoint({
-      x: baselineRawX - rawPadOffset,
-      y: shoulderMid.y,
-      z: 0,
-      visibility: 1,
-    });
+    const barW = clamp(shoulderPxW * 1.45, 118, Math.min(width * 0.62, 290));
+    const barCenterX = clamp(
+      midPt.x,
+      barW / 2 + 18,
+      Math.max(barW / 2 + 18, width - barW / 2 - 18),
+    );
+    const barLeft = barCenterX - barW / 2;
+    const barH = isCompact ? 10 : 12;
+
+    const baseY = clamp(projectY(baselineMidY), 76, height - 76);
+    const rawUpY = projectY(upTargetNormY);
+    const rawDownY = projectY(downTargetNormY);
+    // Keep visual bars crisp and non-overlapping even on compact canvases.
+    const minHalfGap = isCompact ? 15 : 18;
+    const upY = clamp(Math.min(rawUpY, baseY - minHalfGap), 52, height - 110);
+    const downY = clamp(Math.max(rawDownY, baseY + minHalfGap), 96, height - 48);
 
     const bumpElapsed =
       exerciseVisual && exerciseVisual.shoulderBumpAtMs > 0
         ? Math.max(0, nowMs - exerciseVisual.shoulderBumpAtMs)
         : -1;
     const isBumpFlash = bumpElapsed >= 0 && bumpElapsed < 420;
-    const targetSide = (exercise.metrics.targetSide ?? -1) < 0 ? -1 : 1;
-    const armedLeft = (exercise.metrics.armedLeft ?? 1) >= 1;
-    const armedRight = (exercise.metrics.armedRight ?? 1) >= 1;
-    const padW = isCompact ? 20 : 24;
-    const padH = clamp(shoulderPxW * 0.56, 62, 108);
+    const hitK = isBumpFlash ? bumpElapsed / 420 : 0;
+    const isCalibrating = exercise.phase === "calibrating";
+    const wantsDown = exercise.phase === "drop-down";
 
-    // Center dashed calibration axis.
+    // 1. Center horizontal dashed baseline reference.
     ctx.save();
     ctx.setLineDash([5, 5]);
-    ctx.lineWidth = exercise.phase === "calibrating" ? 2.2 : 1.4;
-    ctx.strokeStyle =
-      exercise.phase === "calibrating"
-        ? "rgba(56, 189, 248, 0.85)"
-        : "rgba(226, 232, 240, 0.35)";
+    ctx.lineWidth = isCalibrating ? 2.2 : 1.3;
+    ctx.strokeStyle = isCalibrating
+      ? "rgba(56, 189, 248, 0.9)"
+      : "rgba(226, 232, 240, 0.32)";
     ctx.beginPath();
-    ctx.moveTo(basePt.x, clamp(basePt.y - padH * 0.72, 54, height - 100));
-    ctx.lineTo(basePt.x, clamp(basePt.y + padH * 0.72, 110, height - 24));
+    ctx.moveTo(barLeft - 8, baseY);
+    ctx.lineTo(barLeft + barW + 8, baseY);
     ctx.stroke();
     ctx.restore();
 
-    const pads: ReadonlyArray<{
-      dir: -1 | 1;
-      px: number;
-      py: number;
-      armed: boolean;
-      isTarget: boolean;
-      label: string;
-    }> = [
-      {
-        dir: -1,
-        px: clamp(leftPadTarget.x, 36, width - 36),
-        py: clamp(leftPadTarget.y, 92, height - 72),
-        armed: armedLeft,
-        isTarget: targetSide < 0,
-        label: ocIron.ironShoulderPadLeft,
-      },
-      {
-        dir: 1,
-        px: clamp(rightPadTarget.x, 36, width - 36),
-        py: clamp(rightPadTarget.y, 92, height - 72),
-        armed: armedRight,
-        isTarget: targetSide > 0,
-        label: ocIron.ironShoulderPadRight,
-      },
-    ];
+    // 2. Upper target bar ("↑ 往上顶"): active amber in stage 1, mint check when peaked.
+    const upActive = !isCalibrating && !wantsDown;
+    const upReached = !isCalibrating && wantsDown;
+    ctx.save();
+    const upStroke = upReached
+      ? "#2EE6A6"
+      : upActive
+        ? "#FFB84D"
+        : "rgba(148, 163, 184, 0.45)";
+    if (upActive) {
+      ctx.shadowColor = "rgba(255, 184, 77, 0.72)";
+      ctx.shadowBlur = 10 + pulse * 6;
+    }
+    drawRoundedRectPath(ctx, barLeft, upY - barH / 2, barW, barH, 999);
+    ctx.fillStyle = upReached
+      ? "rgba(46, 230, 166, 0.34)"
+      : upActive
+        ? "rgba(255, 184, 77, 0.28)"
+        : "rgba(15, 23, 42, 0.52)";
+    ctx.fill();
+    ctx.lineWidth = upActive || upReached ? 2.2 : 1.5;
+    ctx.strokeStyle = upStroke;
+    ctx.stroke();
+    ctx.restore();
 
-    for (const pad of pads) {
-      const hitThisPad =
-        isBumpFlash &&
-        ((pad.px < basePt.x && (exerciseVisual?.shoulderBumpDir ?? 1) < 0) ||
-          (pad.px >= basePt.x && (exerciseVisual?.shoulderBumpDir ?? 1) > 0));
-      const hitK = hitThisPad ? bumpElapsed / 420 : 0;
-      const screenDir = pad.px < basePt.x ? -1 : 1;
-      const recoil = hitThisPad ? Math.sin(hitK * Math.PI) * 16 * screenDir : 0;
-      const drawX = pad.px + recoil;
+    if (!isCalibrating) {
+      drawGuideLineTag(
+        ctx,
+        barLeft,
+        upY - barH / 2 - 12,
+        ocIron.ironShoulderPadUp,
+        upReached ? "#2EE6A6" : "#FFB84D",
+        width,
+        "left",
+      );
+    }
 
+    // 3. Lower target bar ("↓ 往下顶"): standby until UP peaked, then active glowing target + recoil on hit!
+    const downRecoil = isBumpFlash ? Math.sin(hitK * Math.PI) * 12 : 0;
+    const drawDownY = downY + downRecoil;
+    const downActive = !isCalibrating && wantsDown;
+    ctx.save();
+    const downStroke = isBumpFlash
+      ? "#2EE6A6"
+      : downActive
+        ? "#38BDF8"
+        : "rgba(148, 163, 184, 0.42)";
+    if (downActive) {
+      ctx.shadowColor = "rgba(56, 189, 248, 0.78)";
+      ctx.shadowBlur = 11 + pulse * 6;
+    }
+    drawRoundedRectPath(ctx, barLeft, drawDownY - barH / 2, barW, barH, 999);
+    ctx.fillStyle = isBumpFlash
+      ? "rgba(46, 230, 166, 0.44)"
+      : downActive
+        ? "rgba(56, 189, 248, 0.28)"
+        : "rgba(15, 23, 42, 0.52)";
+    ctx.fill();
+    ctx.lineWidth = isBumpFlash ? 3 : downActive ? 2.4 : 1.5;
+    ctx.strokeStyle = downStroke;
+    ctx.stroke();
+
+    // Impact shockwave + spark rays + bouncing mini basketball on DOWN hit!
+    if (isBumpFlash) {
+      const alpha = Math.max(0, 1 - hitK);
       ctx.save();
-      const padColor = hitThisPad
-        ? "#2EE6A6"
-        : pad.isTarget && pad.armed
-          ? "#FFB84D"
-          : pad.armed
-            ? "rgba(255, 107, 74, 0.7)"
-            : "rgba(148, 163, 184, 0.4)";
-
-      if (pad.isTarget && pad.armed && exercise.phase !== "calibrating") {
-        ctx.shadowColor = "rgba(255, 184, 77, 0.75)";
-        ctx.shadowBlur = 12 + pulse * 6;
-      }
-
-      drawRoundedRectPath(ctx, drawX - padW / 2, pad.py - padH / 2, padW, padH, 11);
-      ctx.fillStyle = hitThisPad
-        ? "rgba(46, 230, 166, 0.42)"
-        : pad.isTarget && pad.armed
-          ? "rgba(255, 184, 77, 0.26)"
-          : "rgba(15, 23, 42, 0.65)";
-      ctx.fill();
-      ctx.lineWidth = hitThisPad ? 3 : 2.2;
-      ctx.strokeStyle = padColor;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(barCenterX, drawDownY, 16 + hitK * 48, 0, Math.PI * 2);
+      ctx.lineWidth = 3.5 * (1 - hitK * 0.6);
+      ctx.strokeStyle = "#FFB84D";
       ctx.stroke();
 
-      // Inner bumper chevron bars
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = padColor;
-      ctx.fillRect(drawX - 2.5, pad.py - padH * 0.28, 5, padH * 0.56);
-
-      // Impact shockwave + bouncing mini basketball on hit!
-      if (hitThisPad) {
-        const alpha = Math.max(0, 1 - hitK);
-        ctx.save();
-        ctx.globalAlpha = alpha;
+      for (let i = 0; i < 8; i += 1) {
+        const ang = (i / 8) * Math.PI * 2 + 0.3;
+        const r1 = 14 + hitK * 14;
+        const r2 = 24 + hitK * 42;
         ctx.beginPath();
-        ctx.arc(drawX, pad.py, 16 + hitK * 48, 0, Math.PI * 2);
-        ctx.lineWidth = 3.5 * (1 - hitK * 0.6);
-        ctx.strokeStyle = "#FFB84D";
+        ctx.moveTo(
+          barCenterX + Math.cos(ang) * r1,
+          drawDownY + Math.sin(ang) * r1,
+        );
+        ctx.lineTo(
+          barCenterX + Math.cos(ang) * r2,
+          drawDownY + Math.sin(ang) * r2,
+        );
+        ctx.strokeStyle = i % 2 === 0 ? "#2EE6A6" : "#FF6B4A";
+        ctx.lineWidth = 2.4;
         ctx.stroke();
-
-        for (let i = 0; i < 8; i += 1) {
-          const ang = (i / 8) * Math.PI * 2 + 0.3;
-          const r1 = 14 + hitK * 14;
-          const r2 = 24 + hitK * 42;
-          ctx.beginPath();
-          ctx.moveTo(drawX + Math.cos(ang) * r1, pad.py + Math.sin(ang) * r1);
-          ctx.lineTo(drawX + Math.cos(ang) * r2, pad.py + Math.sin(ang) * r2);
-          ctx.strokeStyle = i % 2 === 0 ? "#2EE6A6" : "#FF6B4A";
-          ctx.lineWidth = 2.4;
-          ctx.stroke();
-        }
-
-        // Bouncing mini basketball easter egg
-        drawCartoonBasketball(
-          ctx,
-          drawX + screenDir * (14 + hitK * 22),
-          pad.py - 28 - Math.sin(hitK * Math.PI) * 26,
-          10,
-          hitK * Math.PI * 4,
-        );
-        ctx.restore();
       }
+
+      drawCartoonBasketball(
+        ctx,
+        barCenterX + 26 + hitK * 24,
+        drawDownY - 22 - Math.sin(hitK * Math.PI) * 32,
+        10,
+        hitK * Math.PI * 4,
+      );
       ctx.restore();
+    }
+    ctx.restore();
 
-      if (exercise.phase !== "calibrating") {
-        drawGuideLineTag(
-          ctx,
-          drawX,
-          pad.py - padH / 2 - 14,
-          pad.label,
-          hitThisPad ? "#2EE6A6" : pad.isTarget ? "#FFB84D" : "rgba(226, 232, 240, 0.7)",
-          width,
-          screenDir < 0 ? "left" : "right",
-        );
-      }
+    if (!isCalibrating) {
+      drawGuideLineTag(
+        ctx,
+        barLeft,
+        drawDownY + barH / 2 + 14,
+        ocIron.ironShoulderPadDown,
+        isBumpFlash
+          ? "#2EE6A6"
+          : downActive
+            ? "#38BDF8"
+            : "rgba(226, 232, 240, 0.72)",
+        width,
+        "left",
+      );
+
+      // Vertical direction cue arrow beside the bars
+      const arrowX = clamp(barLeft + barW + 18, 22, width - 22);
+      const arrowY = wantsDown
+        ? (baseY + downY) * 0.5 + pulse * 4
+        : (baseY + upY) * 0.5 - pulse * 4;
+      drawMiniArrow(
+        ctx,
+        arrowX,
+        arrowY,
+        wantsDown ? "down" : "up",
+        wantsDown ? "#38BDF8" : "#FFB84D",
+      );
     }
 
     return;
@@ -3485,22 +3501,18 @@ function getExerciseStepSpec(exercise: ExerciseOverlayContext): ExerciseStepSpec
   if (exercise.exerciseId === "iron-shoulder") {
     const labels = oc.stepLabels.ironShoulder;
     if (exercise.phase === "framing") {
-      return { labels, activeIndex: -1, badgeText: b.showHeadShoulders };
+      return { labels, activeIndex: -1, badgeText: b.adjustFrame };
     }
     if (exercise.phase === "calibrating") {
       return { labels, activeIndex: 0, badgeText: b.sitCalibrate };
     }
-    if (
-      exercise.phase === "returning" &&
-      exercise.guidance === "iron-shoulder-switch"
-    ) {
-      return { labels, activeIndex: 2, badgeText: b.ironShoulderSwitch };
+    if (exercise.phase === "drop-down") {
+      return { labels, activeIndex: 2, badgeText: b.ironShoulderDown };
     }
-    const targetLeft = (exercise.metrics.targetSide ?? -1) < 0;
     return {
       labels,
-      activeIndex: exercise.phase === "returning" ? 2 : 1,
-      badgeText: targetLeft ? b.ironShoulderLeft : b.ironShoulderRight,
+      activeIndex: 1,
+      badgeText: b.ironShoulderUp,
     };
   }
 
@@ -4755,38 +4767,51 @@ function drawVirtualIronShoulderFigure(
   nowMs: number,
 ): void {
   const headR = Math.min(stageW, stageH) * 0.11;
-  const headY = stageY + stageH * 0.25;
-  const shoulderY = headY + headR + 7;
+  const headY = stageY + stageH * 0.22;
+  const baseShoulderY = headY + headR + 11;
   const hipY = stageY + stageH * 0.86;
-  const shoulderHalfW = stageW * 0.22;
-  const padOffsetX = stageW * 0.38;
+  const shoulderHalfW = stageW * 0.23;
+  const upBarY = baseShoulderY - 9;
+  const downBarY = baseShoulderY + 7;
 
-  const targetSide = (exercise.metrics.targetSide ?? -1) < 0 ? -1 : 1;
-  const liveShift = clamp(exercise.metrics.lateralShift ?? 0, -0.5, 0.5);
-  const demoShift =
-    exercise.phase === "calibrating" || exercise.phase === "framing"
-      ? 0
-      : Math.abs(liveShift) > 0.05
-        ? liveShift * stageW * 0.36
-        : targetSide * (0.5 + 0.5 * Math.sin(nowMs / 240)) * stageW * 0.14;
+  const isCalibrating =
+    exercise.phase === "calibrating" || exercise.phase === "framing";
+  const wantsDown = exercise.phase === "drop-down";
+  const liveMidLift = clamp(exercise.metrics.midLift ?? 0, -0.22, 0.24);
+  const liveTilt = clamp(exercise.metrics.shoulderTiltNorm ?? 0, -0.25, 0.25);
 
-  // 1. Mini left and right bumper pads.
+  const cycleWave = Math.sin(nowMs / 240);
+  const verticalOffsetPx = isCalibrating
+    ? 0
+    : Math.abs(liveMidLift) > 0.03
+      ? -liveMidLift * 54
+      : -cycleWave * 7.5;
+  const tiltPx = isCalibrating
+    ? 0
+    : Math.abs(liveTilt) > 0.03
+      ? liveTilt * 22
+      : Math.max(0, cycleWave) * 3.5;
+
+  const shoulderY = clamp(baseShoulderY + verticalOffsetPx, upBarY - 3, downBarY + 3);
+
   ctx.save();
-  for (const dir of [-1, 1] as const) {
-    const px = cx + dir * padOffsetX;
-    const isTarget = dir === targetSide && exercise.phase !== "calibrating";
-    drawRoundedRectPath(ctx, px - 4, shoulderY - 14, 8, 28, 4);
-    ctx.fillStyle = isTarget
-      ? "rgba(255, 184, 77, 0.35)"
-      : "rgba(148, 163, 184, 0.2)";
-    ctx.fill();
-    ctx.lineWidth = isTarget ? 1.8 : 1.2;
-    ctx.strokeStyle = isTarget ? "#FFB84D" : "rgba(148, 163, 184, 0.5)";
-    ctx.stroke();
-  }
+  // 1. Mini horizontal UP and DOWN target bars.
+  const barHalfW = stageW * 0.34;
+  drawRoundedRectPath(ctx, cx - barHalfW, upBarY - 2, barHalfW * 2, 4, 2);
+  ctx.fillStyle = wantsDown
+    ? "rgba(46, 230, 166, 0.4)"
+    : !isCalibrating
+      ? "rgba(255, 184, 77, 0.42)"
+      : "rgba(148, 163, 184, 0.25)";
+  ctx.fill();
 
-  // 2. Shifting upper body with highlighted shoulder bar.
-  const bodyX = cx + demoShift;
+  drawRoundedRectPath(ctx, cx - barHalfW, downBarY - 2, barHalfW * 2, 4, 2);
+  ctx.fillStyle = wantsDown
+    ? "rgba(56, 189, 248, 0.45)"
+    : "rgba(148, 163, 184, 0.25)";
+  ctx.fill();
+
+  // 2. Stick figure with bold vertical-popping shoulder bar.
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   ctx.strokeStyle = palette.stroke;
@@ -4794,32 +4819,32 @@ function drawVirtualIronShoulderFigure(
   ctx.lineWidth = 2.1;
 
   ctx.beginPath();
-  ctx.arc(bodyX, headY, headR, 0, Math.PI * 2);
+  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Torso leaning slightly from fixed hips into shoulder thrust
   ctx.beginPath();
-  ctx.moveTo(bodyX, headY + headR);
+  ctx.moveTo(cx, headY + headR);
   ctx.lineTo(cx, hipY);
   ctx.stroke();
 
-  // Bold shoulder bar
+  // Bold popping shoulder bar (supports subtle angled pop)
   ctx.beginPath();
-  ctx.moveTo(bodyX - shoulderHalfW, shoulderY);
-  ctx.lineTo(bodyX + shoulderHalfW, shoulderY);
+  ctx.moveTo(cx - shoulderHalfW, shoulderY - tiltPx);
+  ctx.lineTo(cx + shoulderHalfW, shoulderY + tiltPx);
   ctx.lineWidth = 3.6;
-  ctx.strokeStyle = tone === "success" ? "#2EE6A6" : "#FFB84D";
+  ctx.strokeStyle =
+    tone === "success" ? "#2EE6A6" : wantsDown ? "#38BDF8" : "#FFB84D";
   ctx.stroke();
 
-  // Directional bump arrow
-  if (exercise.phase !== "calibrating") {
-    drawHorizontalMiniArrow(
+  // Directional vertical arrow cue
+  if (!isCalibrating) {
+    drawMiniArrow(
       ctx,
-      bodyX + targetSide * (shoulderHalfW + 8 + pulse * 3),
-      shoulderY - 12,
-      targetSide < 0 ? "left" : "right",
-      "#FFB84D",
+      cx + barHalfW + 7,
+      wantsDown ? downBarY + pulse * 2 : upBarY - pulse * 2,
+      wantsDown ? "down" : "up",
+      wantsDown ? "#38BDF8" : "#FFB84D",
     );
   }
   ctx.restore();

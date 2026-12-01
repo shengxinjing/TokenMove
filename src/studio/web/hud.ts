@@ -127,10 +127,10 @@ export function resolveExerciseVisualTone(
   }
 
   if (exerciseId === "iron-shoulder") {
-    if (phase === "returning") {
+    if (phase === "drop-down") {
       return "return";
     }
-    if (phase === "bumping" && (metrics?.bumpProgress ?? 0) >= 0.75) {
+    if (phase === "pop-up" && (metrics?.upProgress ?? 0) >= 0.75) {
       return "success";
     }
     return "active";
@@ -390,16 +390,14 @@ export function formatSessionGuidance(
       if (context.phase === "calibrating") {
         return dyn.ironShoulderCalibrating;
       }
-      const sideLabel =
-        (context.metrics.targetSide ?? -1) < 0 ? dyn.leftSide : dyn.rightSide;
+      if (context.phase === "drop-down") {
+        return dyn.ironShoulderDropDown;
+      }
       const combo = Math.round(context.metrics.combo ?? 0);
-      if (context.phase === "returning" && code === "iron-shoulder-switch") {
-        return dyn.ironShoulderSwitch(sideLabel);
-      }
       if (combo >= 3) {
-        return dyn.ironShoulderCombo(combo, sideLabel);
+        return dyn.ironShoulderCombo(combo);
       }
-      return dyn.ironShoulderBump(sideLabel);
+      return dyn.ironShoulderPopUp;
     }
     if (context && context.exerciseId === "kamehameha") {
       if (context.phase === "framing") {

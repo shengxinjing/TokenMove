@@ -1617,9 +1617,10 @@ function createExerciseIconSvg(id: ExerciseId): SVGSVGElement {
       break;
     case "iron-shoulder":
       svg.append(
-        svgEl("circle", { cx: "12", cy: "6.5", r: "2.4" }),
-        svgEl("path", { d: "M7.5 12.5l9-2M12 11.5v7.5" }),
-        svgEl("path", { d: "M4 13l2.2-1.8M4 15.8l2.5-.6M19.8 9.2l-2 1.8M20 12.2l-2.4-.3" }),
+        svgEl("circle", { cx: "11", cy: "6.5", r: "2.3" }),
+        svgEl("path", { d: "M6.5 13l9-2.2M11 11.8v7.4" }),
+        svgEl("path", { d: "M18.5 9.5V4.5m0 0-2 2m2-2 2 2" }),
+        svgEl("path", { d: "M18.5 13.5v5m0 0-2-2m2 2 2-2" }),
       );
       break;
     case "kamehameha":
