@@ -203,7 +203,7 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
 
   assert.equal(summary.outDir, outDir);
   assert.equal(summary.zipPath, zipPath);
-  assert.ok(summary.fileCount >= 110);
+  assert.ok(summary.fileCount >= 55 && summary.fileCount < 80);
   assert.ok(summary.indexHtmlBytes > 1_000 && summary.indexHtmlBytes <= MAX_INDEX_HTML_BYTES);
   assert.ok(summary.zipBytes > 1_000_000 && summary.zipBytes <= MAX_ZIP_BYTES);
   assert.match(summary.stylesFilename, /^styles\.v1-[0-9a-f]{8}\.css$/);
@@ -239,6 +239,7 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   );
   assert.doesNotMatch(html, /manifest\.webmanifest/);
   assert.doesNotMatch(html, /static-home-link/);
+  assert.doesNotMatch(html, /lang-select|日本語|한국어/);
   assert.doesNotMatch(html, /href="\.\.\//);
   assert.doesNotMatch(html, /author-modal-btn/);
   assert.doesNotMatch(html, /id="author-modal"/);
@@ -285,9 +286,9 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   );
   assert.doesNotMatch(visionJs, /sourceMappingURL=/);
 
-  // Sanitized copy/voice/author modules contain zero forbidden off-platform or unused IP copy
+  // Sanitized copy/voice/author modules contain zero forbidden off-platform, non-zh, or unused IP copy
   const strictForbiddenRe =
-    /抖音|小红书|快手|微信|微博|douyin|xiaohongshu|youtube|twitter|github|itdasheng|shengxinjing|花果山大圣|\bDasheng\b|二维码|扫码|B\s*站（哔哩哔哩）|龟派气功|龟~派~气~功|气功波|奥特曼|斯派修姆|光之巨人|彩色计时器|你相信光吗|中二蓄力|释放中二之魂|かめはめ波|スペシウム|光の巨人|カラータイマー|에네르기파|울트라맨|스페시움|빛의 거인|컬러 타이머|kamehameha|ultraman|spacium|鸡哥|\bJige\b|打拳|必杀/i;
+    /抖音|小红书|快手|微信|微博|douyin|xiaohongshu|youtube|twitter|github|itdasheng|shengxinjing|花果山大圣|\bDasheng\b|二维码|扫码|B\s*站（哔哩哔哩）|龟派气功|龟~派~气~功|气功波|奥特曼|斯派修姆|光之巨人|彩色计时器|你相信光吗|中二蓄力|释放中二之魂|かめはめ波|スペシウム|光の巨人|カラータイマー|에네르기파|울트라맨|스페시움|빛의 거인|컬러 타이머|kamehameha|ultraman|spacium|鸡哥|\bJige\b|打拳|必杀|fireReady|chargePct|crossPct|[぀-ヿ]|[가-힯]/i;
   for (const rel of [
     "author-modal.js",
     "i18n.js",
@@ -303,8 +304,9 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
     "utf8",
   );
   assert.doesNotMatch(exportedI18nSource, /https?:\/\//i);
+  assert.doesNotMatch(exportedI18nSource, /127\.0\.0\.1/);
 
-  // Exported sanitized ESM modules load cleanly and preserve all 10 active exercises
+  // Exported sanitized ESM modules load cleanly, lock to zh-only, and preserve all 10 active exercises
   const exportedAppDir = path.join(outDir, summary.appDirName);
   const exportedAuthorModal = (await import(
     pathToFileURL(path.join(exportedAppDir, "author-modal.js")).href
@@ -316,13 +318,31 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
     pathToFileURL(path.join(exportedAppDir, "i18n.js")).href
   )) as {
     SUPPORTED_LOCALES: string[];
+    normalizeLocale: (raw: string | null | undefined) => string | null;
+    detectSystemLocale: (nav?: { language?: string; languages?: string[] } | null) => string;
+    resolveInitialLocale: (options?: {
+      search?: string;
+      navigator?: { language?: string; languages?: string[] } | null;
+    }) => string;
+    setLocale: (next: string, options?: { persist?: boolean }) => string;
     t: (key: string, params?: Record<string, string | number>, locale?: string) => string;
   };
+  assert.deepEqual(exportedI18n.SUPPORTED_LOCALES, ["zh"]);
+  assert.equal(exportedI18n.normalizeLocale("zh-CN"), "zh");
+  assert.equal(exportedI18n.normalizeLocale("en"), null);
+  assert.equal(exportedI18n.normalizeLocale("ja"), null);
+  assert.equal(exportedI18n.normalizeLocale("ko"), null);
+  assert.equal(exportedI18n.detectSystemLocale({ language: "en-US" }), "zh");
+  assert.equal(
+    exportedI18n.resolveInitialLocale({ search: "?lang=ja", navigator: { language: "ko-KR" } }),
+    "zh",
+  );
+  assert.equal(exportedI18n.setLocale("en", { persist: false }), "zh");
   assert.equal(exportedI18n.t("stage.demoIronShoulderAlt", undefined, "zh"), "铁山靠动作示范动画");
-  for (const locale of exportedI18n.SUPPORTED_LOCALES) {
-    const insecureText = exportedI18n.t("camera.insecure", undefined, locale);
+  for (const probeLocale of ["zh", "en", "ja", "ko"]) {
+    const insecureText = exportedI18n.t("camera.insecure", undefined, probeLocale);
     assert.ok(insecureText.length > 0);
-    assert.doesNotMatch(insecureText, /https?:\/\//i);
+    assert.doesNotMatch(insecureText, /https?:\/\/|127\.0\.0\.1/i);
   }
 
   const exportedCatalog = (await import(
@@ -343,42 +363,49 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   const exportedVoiceClips = (await import(
     pathToFileURL(path.join(exportedAppDir, "voice-clips.js")).href
   )) as {
+    VOICE_CLIP_LOCALES: string[];
     getStartClipId: (exerciseId: string) => string;
+    getVoiceClipRelativePath: (clipId: string, locale?: string) => string;
+    getLocalizedVoiceContext: (clipId: string, locale: string) => string;
     getLocalizedVoiceScript: (clipId: string, locale: string) => string;
     getPreloadClipsForExercise: (exerciseId: string, targetReps: number) => string[];
   };
 
+  assert.deepEqual(exportedVoiceClips.VOICE_CLIP_LOCALES, ["zh"]);
   assert.equal(exportedCatalog.EXERCISE_CATALOG.length, 10);
-  for (const locale of VOICE_CLIP_LOCALES) {
-    assert.ok(exportedHudI18n.getHudDynamicCopy(locale).defaultGuidance.length > 0);
+  for (const probeLocale of VOICE_CLIP_LOCALES) {
+    assert.ok(exportedHudI18n.getHudDynamicCopy(probeLocale).defaultGuidance.length > 0);
     for (const exercise of exportedCatalog.EXERCISE_CATALOG) {
-      const loc = exportedExercisesI18n.getLocalizedExercise(exercise.id, locale);
+      const loc = exportedExercisesI18n.getLocalizedExercise(exercise.id, probeLocale);
       assert.ok(loc && loc.name.length > 0 && loc.steps.length > 0);
       const startClip = exportedVoiceClips.getStartClipId(exercise.id);
       assert.ok(startClip.startsWith("start-"));
-      assert.ok(exportedVoiceClips.getLocalizedVoiceScript(startClip, locale).length > 0);
+      assert.equal(typeof exportedVoiceClips.getLocalizedVoiceContext(startClip, probeLocale), "string");
+      assert.ok(exportedVoiceClips.getLocalizedVoiceScript(startClip, probeLocale).length > 0);
       for (const clipId of exportedVoiceClips.getPreloadClipsForExercise(
         exercise.id,
         exercise.targetReps,
       )) {
-        const relPath = getVoiceClipRelativePath(clipId as never, locale);
+        const relPath = exportedVoiceClips.getVoiceClipRelativePath(clipId, probeLocale);
+        assert.ok(!relPath.includes("/"), `Expected root zh audio path, got ${relPath}`);
         await fs.access(path.join(outDir, "audio", relPath));
       }
     }
   }
 
-  // Active voice MP3s are present across all 4 locales; excluded dead IP clips are absent
-  for (const locale of VOICE_CLIP_LOCALES) {
-    for (const clip of VOICE_CLIP_DEFINITIONS) {
-      const relPath = getVoiceClipRelativePath(clip.id, locale);
-      const fullAudioPath = path.join(outDir, "audio", relPath);
-      if (BILIBILI_EXCLUDED_AUDIO_BASENAMES.has(clip.filename)) {
-        await assert.rejects(fs.access(fullAudioPath));
-      } else {
-        const st = await fs.stat(fullAudioPath);
-        assert.ok(st.size > 1024, `Expected audio/${relPath} > 1024 bytes`);
-      }
+  // Active zh voice MP3s are present; dead IP clips and non-zh locale audio dirs are absent
+  for (const clip of VOICE_CLIP_DEFINITIONS) {
+    const relPath = getVoiceClipRelativePath(clip.id, "zh");
+    const fullAudioPath = path.join(outDir, "audio", relPath);
+    if (BILIBILI_EXCLUDED_AUDIO_BASENAMES.has(clip.filename)) {
+      await assert.rejects(fs.access(fullAudioPath));
+    } else {
+      const st = await fs.stat(fullAudioPath);
+      assert.ok(st.size > 1024, `Expected audio/${relPath} > 1024 bytes`);
     }
+  }
+  for (const excludedLocaleDir of ["en", "ja", "ko"]) {
+    await assert.rejects(fs.access(path.join(outDir, "audio", excludedLocaleDir)));
   }
 
   // Verify ZIP structure: root index.html, zero junk, all extensions whitelisted, valid decompression
@@ -412,12 +439,23 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   const unzippedHtml = extractZipEntry(zipBuf, indexEntry).toString("utf8");
   assert.equal(unzippedHtml, html);
 
-  // Moderation guard rejects packages if a forbidden keyword slips back into exported JS
+  // Moderation guard rejects packages if a forbidden keyword or non-zh script slips back in
   const i18nPath = path.join(outDir, summary.appDirName, "i18n.js");
+  const originalI18n = await fs.readFile(i18nPath, "utf8");
   await fs.appendFile(i18nPath, '\n// 抖音 小红书\n', "utf8");
   await assert.rejects(
     verifyBilibiliToyPackage(outDir, zipPath),
     /contains forbidden CN off-platform social keyword/,
+  );
+  await fs.writeFile(i18nPath, `${originalI18n}\n// ストレッチ\n`, "utf8");
+  await assert.rejects(
+    verifyBilibiliToyPackage(outDir, zipPath),
+    /contains forbidden non-zh Japanese kana copy/,
+  );
+  await fs.writeFile(i18nPath, `${originalI18n}\n// 스트레칭\n`, "utf8");
+  await assert.rejects(
+    verifyBilibiliToyPackage(outDir, zipPath),
+    /contains forbidden non-zh Korean Hangul copy/,
   );
 });
 

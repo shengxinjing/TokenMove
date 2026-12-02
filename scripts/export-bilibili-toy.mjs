@@ -151,6 +151,14 @@ export const BILIBILI_FORBIDDEN_CONTENT_RULES = [
     label: "sensitive unused phase wording",
     pattern: /必杀/,
   },
+  {
+    label: "non-zh Japanese kana copy",
+    pattern: /[぀-ヿ]/,
+  },
+  {
+    label: "non-zh Korean Hangul copy",
+    pattern: /[가-힯]/,
+  },
 ];
 
 const STRICT_COPY_MODULE_BASENAMES = new Set([
@@ -169,6 +177,10 @@ const STRICT_COPY_MODULE_RULES = [
   {
     label: "unused author/off-platform key in copy/voice module",
     pattern: /douyin|xiaohongshu|author\./i,
+  },
+  {
+    label: "unused overlay meter key in copy/voice module",
+    pattern: /\b(?:fireReady|chargePct|crossPct)\b/,
   },
 ];
 
@@ -379,11 +391,43 @@ export function sanitizeJsForBilibiliToy(relPosix, source) {
 
     case "i18n.js": {
       let out = source;
+      out = replaceExactlyOnce(
+        out,
+        /export const SUPPORTED_LOCALES = \["zh", "en", "ja", "ko"\];/g,
+        'export const SUPPORTED_LOCALES = ["zh"];',
+        "i18n.js SUPPORTED_LOCALES",
+      );
+      out = replaceExactCount(
+        out,
+        /^[ \t]*(?:en|ja|ko):\s*"[^"]*",\r?\n/gm,
+        "",
+        9,
+        "i18n.js non-zh locale metadata entries",
+      );
+      out = replaceExactCount(
+        out,
+        /^[ \t]*if \(normalized === "(?:en|ja|ko)" \|\| normalized\.startsWith\("(?:en|ja|ko)-"\)\) \{\r?\n[ \t]*return "(?:en|ja|ko)";\r?\n[ \t]*\}\r?\n/gm,
+        "",
+        3,
+        "i18n.js non-zh normalizeLocale branches",
+      );
+      out = replaceExactlyOnce(
+        out,
+        /^[ \t]*\/\/ Non-CJK unsupported system languages default to English\.\r?\n[ \t]*return "en";/gm,
+        '    return "zh";',
+        "i18n.js detectSystemLocale fallback",
+      );
+      out = removeJsObjectBlocks(
+        out,
+        /^[ \t]*(?:en|ja|ko):\s*\{/m,
+        3,
+        "i18n.js non-zh UI_COPY blocks",
+      );
       out = removeMatchingLines(
         out,
-        /^[ \t]*"(?:topbar\.author(?:Title)?|author\.[^"]+)":[^\r\n]*\r?\n/gm,
-        60,
-        "i18n.js unused author copy",
+        /^[ \t]*"(?:topbar\.author(?:Title)?|topbar\.langLabel|author\.[^"]+)":[^\r\n]*\r?\n/gm,
+        16,
+        "i18n.js unused author and language copy",
       );
       out = replaceExactlyOnce(
         out,
@@ -391,12 +435,23 @@ export function sanitizeJsForBilibiliToy(relPosix, source) {
         '"stage.demoIronShoulderAlt": "铁山靠动作示范动画"',
         "i18n.js demoIronShoulderAlt",
       );
-      out = replaceExactCount(
+      out = replaceExactlyOnce(
         out,
-        /HTTPS(?:（https:\/\/）| \(https:\/\/\)|\(https:\/\/\))/g,
-        "HTTPS",
-        4,
-        "i18n.js camera.insecure https:// scheme",
+        /"stage\.preloadDescLocal":\s*"[^"]*"/g,
+        '"stage.preloadDescLocal": "首次进入先加载本地姿态模型与语音资源，完成后点击即可直接开玩。"',
+        "i18n.js stage.preloadDescLocal",
+      );
+      out = replaceExactlyOnce(
+        out,
+        /"stage\.loadingDescLocal":\s*"[^"]*"/g,
+        '"stage.loadingDescLocal": "全部模型与 WASM 均从本地加载，不会上传任何画面。"',
+        "i18n.js stage.loadingDescLocal",
+      );
+      out = replaceExactlyOnce(
+        out,
+        /"camera\.insecure":\s*"[^"]*"/g,
+        '"camera.insecure": "当前浏览器无法启用摄像头：请在安全环境下重新打开并授权摄像头"',
+        "i18n.js camera.insecure",
       );
       return out;
     }
@@ -405,37 +460,56 @@ export function sanitizeJsForBilibiliToy(relPosix, source) {
       let out = source;
       out = removeJsObjectBlocks(
         out,
+        /^[ \t]*(?:en|ja|ko):\s*\{/m,
+        9,
+        "i18n-exercises.js non-zh locale blocks",
+      );
+      out = removeJsObjectBlocks(
+        out,
         /^[ \t]*(?:kamehameha|"ultraman-beam"):\s*\{/m,
-        8,
+        2,
         "i18n-exercises.js unused kamehameha/ultraman-beam copy blocks",
       );
       out = removeMatchingLines(
         out,
         /^[ \t]*(?:kamehameha|ultraman)[A-Za-z0-9_]*:[^\r\n]*\r?\n/gm,
-        64,
+        16,
         "i18n-exercises.js unused overlay copy lines",
+      );
+      out = replaceExactCount(
+        out,
+        /^[ \t]*(?:chargePct|fireReady|crossPct):[^\r\n]*\r?\n/gm,
+        "",
+        3,
+        "i18n-exercises.js unused energy/beam meter lines",
       );
       return out;
     }
 
     case "i18n-hud.js": {
       let out = source;
+      out = removeJsObjectBlocks(
+        out,
+        /^[ \t]*(?:en|ja|ko):\s*\{/m,
+        15,
+        "i18n-hud.js non-zh locale blocks",
+      );
       out = removeMatchingLines(
         out,
         /^[ \t]*"(?:kamehameha|ultraman)-[^"]+":[^\r\n]*\r?\n/gm,
-        32,
+        8,
         "i18n-hud.js unused guidance lines",
       );
       out = removeMatchingLines(
         out,
         /^[ \t]*(?:charging|charged|crossing|firing|cooldown):[^\r\n]*\r?\n/gm,
-        20,
+        5,
         "i18n-hud.js unused phase lines",
       );
       out = removeMatchingLines(
         out,
         /^[ \t]*(?:kamehameha|ultraman)[A-Za-z0-9_]*:[^\r\n]*\r?\n/gm,
-        36,
+        9,
         "i18n-hud.js unused dynamic HUD copy lines",
       );
       return out;
@@ -445,15 +519,33 @@ export function sanitizeJsForBilibiliToy(relPosix, source) {
       let out = source;
       out = removeJsObjectBlocks(
         out,
+        /^[ \t]*(?:en|ja|ko):\s*\{/m,
+        6,
+        "voice-clips.js non-zh locale blocks",
+      );
+      out = replaceExactlyOnce(
+        out,
+        /LOCALIZED_VOICE_CONTEXTS\.en\b/g,
+        "LOCALIZED_VOICE_CONTEXTS.zh",
+        "voice-clips.js context fallback locale",
+      );
+      out = replaceExactlyOnce(
+        out,
+        /LOCALIZED_VOICE_SCRIPTS\.en\[clipId\]/g,
+        "LOCALIZED_VOICE_SCRIPTS.zh[clipId]",
+        "voice-clips.js script fallback locale",
+      );
+      out = replaceExactlyOnce(
+        out,
+        /return locale === "zh" \? `\$\{id\}\.mp3` : `\$\{locale\}\/\$\{id\}\.mp3`;/g,
+        "return `${id}.mp3`;",
+        "voice-clips.js getVoiceClipRelativePath zh-only",
+      );
+      out = removeJsObjectBlocks(
+        out,
         /^[ \t]*\{\r?\n[ \t]*id:\s*"(?:start-kamehameha|start-ultraman-beam)",/m,
         2,
         "voice-clips.js unused clip definitions",
-      );
-      out = removeMatchingLines(
-        out,
-        /^[ \t]*"start-(?:kamehameha|ultraman-beam)":[^\r\n]*\r?\n/gm,
-        6,
-        "voice-clips.js unused localized voice scripts",
       );
       out = replaceExactCount(
         out,
@@ -476,15 +568,16 @@ export function sanitizeJsForBilibiliToy(relPosix, source) {
         3,
         "voice-clips.js offline zh TTS contexts",
       );
-      out = replaceExactCount(
-        out,
-        /^([ \t]*(?:start|cheer|complete):\s*)".*",$/gm,
-        '$1"",',
-        9,
-        "voice-clips.js offline localized TTS contexts",
-      );
       return out;
     }
+
+    case "main.js":
+      return replaceExactlyOnce(
+        source,
+        /\/\^\(\?:约\|約\|약\|~\)\\s\*\//g,
+        "/^(?:约|~)\\s*/",
+        "main.js compactDuration zh-only prefix regex",
+      );
 
     case "overlay.js":
       return removeMatchingLines(
@@ -561,6 +654,14 @@ export function transformHtmlForBilibiliToy(rawHtml, options) {
     "static-home-link",
   );
 
+  // 4b. Remove language selector: Bilibili Toy export ships in Simplified Chinese only.
+  html = replaceExactlyOnce(
+    html,
+    /[ \t]*<select\s+id="lang-select"[\s\S]*?<\/select>\r?\n/g,
+    "",
+    "lang-select",
+  );
+
   // 5. Remove the Author button and modal completely: Bilibili Toy's built-in
   // container header already displays the creator's avatar and Follow button.
   html = replaceExactlyOnce(
@@ -609,22 +710,21 @@ async function collectFilesRecursive(rootDir, currentDir = rootDir, result = [])
   return result;
 }
 
-async function copyMp3Tree(srcDir, destDir) {
+async function copyZhMp3Clips(srcDir, destDir) {
   let count = 0;
   await mkdir(destDir, { recursive: true });
   const entries = await readdir(srcDir, { withFileTypes: true });
   entries.sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
-    const srcPath = path.join(srcDir, entry.name);
-    const destPath = path.join(destDir, entry.name);
-    if (entry.isDirectory()) {
-      count += await copyMp3Tree(srcPath, destPath);
-    } else if (
+    if (
       entry.isFile() &&
       entry.name.endsWith(".mp3") &&
       !BILIBILI_EXCLUDED_AUDIO_BASENAMES.has(entry.name)
     ) {
-      await copyFile(srcPath, destPath);
+      await copyFile(
+        path.join(srcDir, entry.name),
+        path.join(destDir, entry.name),
+      );
       count += 1;
     }
   }
@@ -866,6 +966,9 @@ export async function verifyBilibiliToyPackage(outDir, zipPath) {
         errors.push(`index.html contains forbidden router token: ${forbidden}`);
       }
     }
+    if (html.includes('id="lang-select"')) {
+      errors.push('index.html must not contain #lang-select in zh-only Bilibili Toy export');
+    }
     if (/(?:window\.)?location(?:\.href)?\s*=\s*["']\//.test(html)) {
       errors.push("index.html contains root-relative location navigation");
     }
@@ -895,6 +998,9 @@ export async function verifyBilibiliToyPackage(outDir, zipPath) {
     const base = path.posix.basename(file.relPosix);
     if (BILIBILI_EXCLUDED_AUDIO_BASENAMES.has(base)) {
       errors.push(`Excluded unused audio file still present: ${file.relPosix}`);
+    }
+    if (/^audio\/(?:en|ja|ko)\//.test(file.relPosix)) {
+      errors.push(`Excluded non-zh audio file still present: ${file.relPosix}`);
     }
     for (const excludedJs of BILIBILI_EXCLUDED_JS_FILES) {
       if (file.relPosix.endsWith(`/${excludedJs}`)) {
@@ -939,6 +1045,9 @@ export async function verifyBilibiliToyPackage(outDir, zipPath) {
       }
       if (base === "i18n.js" && /https?:\/\//i.test(text)) {
         errors.push(`${file.relPosix}: contains raw URL scheme in i18n copy`);
+      }
+      if (base === "i18n.js" && /127\.0\.0\.1/.test(text)) {
+        errors.push(`${file.relPosix}: contains local loopback address in i18n copy`);
       }
     }
   }
@@ -1050,8 +1159,8 @@ export async function exportBilibiliToy(options = {}) {
     path.join(outDir, "models", "pose_landmarker_lite.data"),
   );
 
-  // 4. All localized voice MP3 clips (zh + en/ja/ko).
-  await copyMp3Tree(
+  // 4. Simplified Chinese voice MP3 clips only (exclude en/ja/ko subdirs).
+  await copyZhMp3Clips(
     path.join(publicDir, "audio"),
     path.join(outDir, "audio"),
   );
