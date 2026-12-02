@@ -2282,21 +2282,21 @@ button:focus-visible {
   }
 }
 
-/* Bilibili Toy container layout: clear Bilibili's built-in status bar & floating
-   Follow/Capsule controls with a centered title while keeping local & standalone
-   Web Studio unchanged. */
+/* Bilibili Toy container layout: respect SDK safeArea insets directly without
+   adding artificial top whitespace on Web/previewer or non-immersive App hosts
+   where Bilibili renders its top bar outside the iframe. */
 html[data-runtime="bilibili-toy"] {
-  --bili-top-inset: 76px;
+  --bili-top-inset: 0px;
   --bili-right-inset: 0px;
-  --bili-bottom-inset: 16px;
+  --bili-bottom-inset: 0px;
   --bili-left-inset: 0px;
 }
 
 html[data-runtime="bilibili-toy"] .shell {
-  padding-top: max(var(--bili-top-inset, 76px), calc(env(safe-area-inset-top) + 56px));
-  padding-right: max(20px, env(safe-area-inset-right), calc(var(--bili-right-inset, 0px) + 16px));
-  padding-bottom: max(20px, env(safe-area-inset-bottom), var(--bili-bottom-inset, 16px));
-  padding-left: max(20px, env(safe-area-inset-left), calc(var(--bili-left-inset, 0px) + 16px));
+  padding-top: calc(max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) + 12px);
+  padding-right: calc(max(env(safe-area-inset-right), var(--bili-right-inset, 0px)) + 20px);
+  padding-bottom: calc(max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) + 20px);
+  padding-left: calc(max(env(safe-area-inset-left), var(--bili-left-inset, 0px)) + 20px);
 }
 
 html[data-runtime="bilibili-toy"] .topbar {
@@ -2340,35 +2340,35 @@ html[data-runtime="bilibili-toy"] .brand-subtitle {
 }
 
 html[data-runtime="bilibili-toy"] .camera-card {
-  max-height: clamp(300px, calc(100vh - var(--bili-top-inset, 76px) - 160px), 512px);
-  max-height: clamp(300px, calc(100dvh - var(--bili-top-inset, 76px) - 160px), 512px);
+  max-height: clamp(300px, calc(100vh - max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) - max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) - 140px), 540px);
+  max-height: clamp(300px, calc(100dvh - max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) - max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) - 140px), 540px);
 }
 
 html[data-runtime="bilibili-toy"] .exercise-modal-backdrop,
 html[data-runtime="bilibili-toy"] .author-modal-backdrop {
-  padding-top: max(var(--bili-top-inset, 76px), calc(env(safe-area-inset-top) + 56px));
-  padding-right: max(14px, env(safe-area-inset-right), calc(var(--bili-right-inset, 0px) + 12px));
-  padding-bottom: max(16px, env(safe-area-inset-bottom), var(--bili-bottom-inset, 16px));
-  padding-left: max(14px, env(safe-area-inset-left), calc(var(--bili-left-inset, 0px) + 12px));
+  padding-top: calc(max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) + 14px);
+  padding-right: calc(max(env(safe-area-inset-right), var(--bili-right-inset, 0px)) + 14px);
+  padding-bottom: calc(max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) + 16px);
+  padding-left: calc(max(env(safe-area-inset-left), var(--bili-left-inset, 0px)) + 14px);
 }
 
 html[data-runtime="bilibili-toy"] .exercise-modal-card {
   max-height: min(
-    calc(100vh - max(var(--bili-top-inset, 76px), calc(env(safe-area-inset-top) + 56px)) - max(16px, env(safe-area-inset-bottom), var(--bili-bottom-inset, 16px))),
+    calc(100vh - max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) - max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) - 30px),
     640px
   );
   max-height: min(
-    calc(100dvh - max(var(--bili-top-inset, 76px), calc(env(safe-area-inset-top) + 56px)) - max(16px, env(safe-area-inset-bottom), var(--bili-bottom-inset, 16px))),
+    calc(100dvh - max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) - max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) - 30px),
     640px
   );
 }
 
 html[data-runtime="bilibili-toy"] .author-modal-card {
   max-height: calc(
-    100vh - max(var(--bili-top-inset, 76px), calc(env(safe-area-inset-top) + 56px)) - max(16px, env(safe-area-inset-bottom), var(--bili-bottom-inset, 16px))
+    100vh - max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) - max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) - 30px
   );
   max-height: calc(
-    100dvh - max(var(--bili-top-inset, 76px), calc(env(safe-area-inset-top) + 56px)) - max(16px, env(safe-area-inset-bottom), var(--bili-bottom-inset, 16px))
+    100dvh - max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) - max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) - 30px
   );
 }
 
@@ -2387,15 +2387,11 @@ html[data-runtime="bilibili-toy"] .author-modal-card {
 }
 
 @media (max-width: 900px) {
-  html[data-runtime="bilibili-toy"] {
-    --bili-top-inset: 96px;
-  }
-
   html[data-runtime="bilibili-toy"] .shell {
-    padding-top: max(var(--bili-top-inset, 96px), calc(env(safe-area-inset-top) + 56px));
-    padding-right: max(14px, env(safe-area-inset-right), calc(var(--bili-right-inset, 0px) + 12px));
-    padding-bottom: max(24px, env(safe-area-inset-bottom), var(--bili-bottom-inset, 16px));
-    padding-left: max(14px, env(safe-area-inset-left), calc(var(--bili-left-inset, 0px) + 12px));
+    padding-top: calc(max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) + 10px);
+    padding-right: calc(max(env(safe-area-inset-right), var(--bili-right-inset, 0px)) + 14px);
+    padding-bottom: calc(max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) + 20px);
+    padding-left: calc(max(env(safe-area-inset-left), var(--bili-left-inset, 0px)) + 14px);
   }
 
   html[data-runtime="bilibili-toy"] .topbar {
@@ -2460,13 +2456,13 @@ html[data-runtime="bilibili-toy"] .author-modal-card {
   }
 
   html[data-runtime="bilibili-toy"] .camera-card {
-    max-height: min(56svh, calc(100svh - max(var(--bili-top-inset, 96px), calc(env(safe-area-inset-top) + 56px)) - 190px));
+    max-height: min(62svh, calc(100svh - max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) - max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) - 170px));
   }
 }
 
 @media (max-width: 900px) and (orientation: landscape) {
   html[data-runtime="bilibili-toy"] .camera-card {
-    max-height: min(72svh, calc(100svh - max(var(--bili-top-inset, 96px), calc(env(safe-area-inset-top) + 56px)) - 110px));
+    max-height: min(74svh, calc(100svh - max(env(safe-area-inset-top), var(--bili-top-inset, 0px)) - max(env(safe-area-inset-bottom), var(--bili-bottom-inset, 0px)) - 100px));
   }
 }
 

@@ -6,13 +6,9 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import {
-  APP_BILIBILI_CAPSULE_CLEARANCE_PX,
-  APP_NON_IMMERSIVE_CLEARANCE_PX,
   type BilibiliContainerState,
   type BilibiliToySdkLike,
-  DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX,
-  MIN_BILIBILI_BOTTOM_INSET_PX,
-  MOBILE_BILIBILI_TOOLBAR_CLEARANCE_PX,
+  MAX_BILIBILI_SAFE_INSET_PX,
   computeBilibiliSafeInsets,
   initBilibiliContainerInsets,
 } from "../src/studio/web/bilibili-container.js";
@@ -230,7 +226,9 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   // and verify unused author social/QR CSS is stripped while keeping .author-icon-close.
   const css = await fs.readFile(path.join(outDir, summary.stylesFilename), "utf8");
   assert.match(css, /html\[data-runtime="bilibili-toy"\]/);
-  assert.match(css, /--bili-top-inset/);
+  assert.match(css, /--bili-top-inset:\s*0px;/);
+  assert.doesNotMatch(css, /--bili-top-inset:\s*(?:76|96)px/);
+  assert.doesNotMatch(css, /env\(safe-area-inset-top\)\s*\+\s*56px/);
   assert.match(css, /\.author-icon-close\s*\{/);
   assert.doesNotMatch(css, /douyin|author-link-xhs|author-links-grid|author-lightbox-img/i);
   assert.match(
@@ -423,93 +421,121 @@ test("exportBilibiliToy produces a whitelist-compliant package and valid root-in
   );
 });
 
-test("computeBilibiliSafeInsets clears Bilibili toolbar across PC Web, Mobile previewer, and App states", () => {
-  // PC Web (no SDK state)
+test("computeBilibiliSafeInsets handles App immersive capsules, non-immersive, and previewer shells", () => {
+  // PC Web & regular mobile browser (no App SDK, not mobile previewer -> 0px)
   assert.deepEqual(computeBilibiliSafeInsets(null, 1280), {
-    top: DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX,
+    top: 0,
     right: 0,
-    bottom: MIN_BILIBILI_BOTTOM_INSET_PX,
+    bottom: 0,
     left: 0,
   });
+  assert.deepEqual(
+    computeBilibiliSafeInsets(null, { viewportWidth: 390, viewportHeight: 844, locationSearch: "" }),
+    { top: 0, right: 0, bottom: 0, left: 0 },
+  );
 
-  // Mobile Web / Bilibili Toy previewer (no SDK state -> clears status bar + floating capsules)
-  assert.deepEqual(computeBilibiliSafeInsets(null, 390), {
-    top: MOBILE_BILIBILI_TOOLBAR_CLEARANCE_PX,
-    right: 0,
-    bottom: MIN_BILIBILI_BOTTOM_INSET_PX,
-    left: 0,
-  });
+  // Bilibili creator previewer: PC (?preview=1) -> 0px
+  assert.deepEqual(
+    computeBilibiliSafeInsets(null, {
+      viewportWidth: 1080,
+      viewportHeight: 675,
+      locationSearch: "?preview=1",
+    }),
+    { top: 0, right: 0, bottom: 0, left: 0 },
+  );
 
-  // Non-immersive App (container offsets status bar; keep floating capsule clearance)
+  // Bilibili creator previewer: legacy mobile (?preview=1&mobile=1, 375x632 after 100px outer header) -> 0px
+  assert.deepEqual(
+    computeBilibiliSafeInsets(null, {
+      viewportWidth: 375,
+      viewportHeight: 632,
+      locationSearch: "?preview=1&mobile=1&theme=light",
+    }),
+    { top: 0, right: 0, bottom: 0, left: 0 },
+  );
+
+  // Bilibili creator previewer: immersive mobile (?preview=1&mobile=1, 375x732 full overlay) -> 88px
+  assert.deepEqual(
+    computeBilibiliSafeInsets(null, {
+      viewportWidth: 375,
+      viewportHeight: 732,
+      locationSearch: "?preview=1&mobile=1&theme=light",
+    }),
+    { top: 88, right: 0, bottom: 0, left: 0 },
+  );
+
+  // Non-immersive App (container already offsets host top bar -> 0 inset)
   assert.deepEqual(
     computeBilibiliSafeInsets(
       { deviceType: "phone", immersive: false, safeArea: { top: 0, right: 0, bottom: 0, left: 0 } },
       390,
     ),
-    {
-      top: APP_NON_IMMERSIVE_CLEARANCE_PX,
-      right: 0,
-      bottom: MIN_BILIBILI_BOTTOM_INSET_PX,
-      left: 0,
-    },
+    { top: 0, right: 0, bottom: 0, left: 0 },
   );
 
-  // iPhone App immersive mode: status bar + floating capsule clearance
+  // Immersive App portrait: status-bar-only safeArea.top adds 44px capsule clearance
   assert.deepEqual(
     computeBilibiliSafeInsets(
-      { deviceType: "phone", immersive: true, safeArea: { top: 47, right: 0, bottom: 34, left: 0 } },
+      {
+        deviceType: "phone",
+        orientation: "portrait",
+        immersive: true,
+        safeArea: { top: 47.4, right: 0, bottom: 34, left: 0 },
+      },
       390,
     ),
-    {
-      top: 47 + APP_BILIBILI_CAPSULE_CLEARANCE_PX,
-      right: 0,
-      bottom: 46,
-      left: 0,
-    },
+    { top: 91, right: 0, bottom: 34, left: 0 },
   );
 
-  // Tiny non-zero status bar never dips below non-immersive capsule clearance
+  // Immersive App portrait with smaller Android status bar keeps 88px minimum top clearance
   assert.equal(
-    computeBilibiliSafeInsets({ deviceType: "phone", safeArea: { top: 4 } }, 390).top,
-    APP_NON_IMMERSIVE_CLEARANCE_PX,
+    computeBilibiliSafeInsets(
+      { deviceType: "phone", orientation: "portrait", immersive: true, safeArea: { top: 32 } },
+      390,
+    ).top,
+    88,
   );
 
-  // Host already reporting full top-bar height (>= 72px) avoids double-adding capsule clearance
+  // Host reporting full top-bar height (>= 84px) passes through unchanged without double-adding
   assert.equal(
-    computeBilibiliSafeInsets({ deviceType: "phone", safeArea: { top: 88 } }, 390).top,
-    98,
+    computeBilibiliSafeInsets({ deviceType: "phone", immersive: true, safeArea: { top: 88 } }, 390).top,
+    88,
+  );
+  assert.equal(
+    computeBilibiliSafeInsets({ deviceType: "phone", immersive: true, safeArea: { top: 96 } }, 390).top,
+    96,
   );
 
-  // Landscape phone with side notch safe areas (no top status bar; capsule clearance only)
+  // Landscape phone with side notch safe areas reserves 44px top capsule clearance
   assert.deepEqual(
     computeBilibiliSafeInsets(
-      { deviceType: "phone", orientation: "landscape", immersive: true, safeArea: { top: 0, right: 44, bottom: 21, left: 44 } },
+      {
+        deviceType: "phone",
+        orientation: "landscape",
+        immersive: true,
+        safeArea: { top: 0, right: 44, bottom: 21, left: 44 },
+      },
       844,
     ),
-    {
-      top: APP_NON_IMMERSIVE_CLEARANCE_PX,
-      right: 44,
-      bottom: 33,
-      left: 44,
-    },
+    { top: 44, right: 44, bottom: 21, left: 44 },
   );
 
-  // Invalid / extreme values are sanitized
+  // Invalid / extreme values are sanitized and clamped
   assert.deepEqual(
     computeBilibiliSafeInsets(
       { safeArea: { top: Number.NaN, right: -20, bottom: 999, left: Infinity } },
       1280,
     ),
     {
-      top: DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX,
+      top: 0,
       right: 0,
-      bottom: 252,
+      bottom: MAX_BILIBILI_SAFE_INSET_PX,
       left: 0,
     },
   );
 });
 
-test("initBilibiliContainerInsets syncs fallback, async SDK load, updates, and cleans up safely", async () => {
+test("initBilibiliContainerInsets syncs previewer/Web fallback, async SDK load, updates, and cleans up safely", async () => {
   const vars = new Map<string, string>();
   const dataset: Record<string, string | undefined> = {};
   const target = {
@@ -522,6 +548,8 @@ test("initBilibiliContainerInsets syncs fallback, async SDK load, updates, and c
   };
 
   let viewportWidth = 1280;
+  let viewportHeight = 720;
+  let locationSearch = "";
   const capturedListeners: Array<(state: BilibiliContainerState) => void> = [];
   let unsubscribed = false;
   let sdkRef: BilibiliToySdkLike | undefined;
@@ -532,20 +560,25 @@ test("initBilibiliContainerInsets syncs fallback, async SDK load, updates, and c
   const dispose = initBilibiliContainerInsets({
     target,
     getViewportWidth: () => viewportWidth,
+    getViewportHeight: () => viewportHeight,
+    getLocationSearch: () => locationSearch,
     getSdk: () => sdkRef,
     sdkScriptElement: sdkScript,
     resizeTarget,
   });
 
-  // Immediate PC fallback before SDK loads
-  assert.equal(vars.get("--bili-top-inset"), `${DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX}px`);
+  // Immediate zero-gap fallback on normal Web
+  assert.equal(vars.get("--bili-top-inset"), "0px");
+  assert.equal(vars.get("--bili-bottom-inset"), "0px");
 
-  // Viewport resize switches to compact fallback when no SDK is active
-  viewportWidth = 390;
+  // Immersive Bilibili mobile previewer (?preview=1&mobile=1, 375x732) clears status bar + capsules
+  viewportWidth = 375;
+  viewportHeight = 732;
+  locationSearch = "?preview=1&mobile=1";
   resizeTarget.dispatchEvent(new Event("resize"));
-  assert.equal(vars.get("--bili-top-inset"), `${MOBILE_BILIBILI_TOOLBAR_CLEARANCE_PX}px`);
+  assert.equal(vars.get("--bili-top-inset"), "88px");
 
-  // Async SDK load attaches container state & subscription
+  // Async SDK load attaches App container state & subscription
   sdkRef = {
     isSupport: async (ability) =>
       ability === "getContainerState" || ability === "onContainerChange",
@@ -566,8 +599,8 @@ test("initBilibiliContainerInsets syncs fallback, async SDK load, updates, and c
   sdkScript.dispatchEvent(new Event("load"));
   await new Promise((resolve) => setTimeout(resolve, 10));
 
-  assert.equal(vars.get("--bili-top-inset"), `${47 + APP_BILIBILI_CAPSULE_CLEARANCE_PX}px`);
-  assert.equal(vars.get("--bili-bottom-inset"), "46px");
+  assert.equal(vars.get("--bili-top-inset"), "91px");
+  assert.equal(vars.get("--bili-bottom-inset"), "34px");
   assert.equal(dataset.biliImmersive, "true");
   assert.equal(dataset.biliDevice, "phone");
   assert.equal(capturedListeners.length, 1);
@@ -580,7 +613,8 @@ test("initBilibiliContainerInsets syncs fallback, async SDK load, updates, and c
     orientation: "landscape",
     immersive: true,
   });
-  assert.equal(vars.get("--bili-top-inset"), `${APP_NON_IMMERSIVE_CLEARANCE_PX}px`);
+  assert.equal(vars.get("--bili-top-inset"), "44px");
+  assert.equal(vars.get("--bili-bottom-inset"), "21px");
   assert.equal(vars.get("--bili-left-inset"), "47px");
   assert.equal(vars.get("--bili-right-inset"), "47px");
 
@@ -598,6 +632,8 @@ test("initBilibiliContainerInsets syncs fallback, async SDK load, updates, and c
       },
     },
     getViewportWidth: () => 1440,
+    getViewportHeight: () => 900,
+    getLocationSearch: () => "",
     getSdk: () => ({
       isSupport: async () => true,
       getContainerState: async () => {
@@ -611,7 +647,7 @@ test("initBilibiliContainerInsets syncs fallback, async SDK load, updates, and c
     resizeTarget: null,
   });
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(webVars.get("--bili-top-inset"), `${DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX}px`);
+  assert.equal(webVars.get("--bili-top-inset"), "0px");
   webDispose();
 });
 

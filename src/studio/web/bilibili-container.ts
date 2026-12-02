@@ -32,82 +32,137 @@ export interface ResolvedBilibiliSafeInsets {
   readonly left: number;
 }
 
-export const DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX = 76;
-export const MOBILE_BILIBILI_TOOLBAR_CLEARANCE_PX = 96;
-export const APP_NON_IMMERSIVE_CLEARANCE_PX = 56;
-export const APP_BILIBILI_CAPSULE_CLEARANCE_PX = 48;
-export const FULL_TOPBAR_SDK_THRESHOLD_PX = 72;
-export const MIN_BILIBILI_BOTTOM_INSET_PX = 16;
-const MAX_SAFE_INSET_PX = 240;
+export const MAX_BILIBILI_SAFE_INSET_PX = 240;
+
+/**
+ * Floating capsule bar height below the system status bar in Bilibili's
+ * immersive Toy detail view (top: 55px, height: 32px -> bottom: 87px in
+ * Bilibili's own 375x810 MobileDetailPreview shell).
+ *
+ * Official Toy SDK safe-area docs (2026-11-17) explicitly state:
+ * - safeArea.top covers the system status bar in immersive mode (0 in
+ *   non-immersive mode where the container already offsets top chrome).
+ * - Host floating capsule buttons are NOT included in safeArea; interactive
+ *   header controls must reserve extra clearance unless the host already
+ *   reports a combined top inset >= BILIBILI_FULL_TOPBAR_THRESHOLD_PX.
+ */
+export const BILIBILI_CAPSULE_CLEARANCE_PX = 44;
+export const BILIBILI_FULL_TOPBAR_THRESHOLD_PX = 84;
+export const BILIBILI_IMMERSIVE_PORTRAIT_MIN_TOP_PX = 88;
+export const BILIBILI_IMMERSIVE_PREVIEW_MIN_ASPECT = 1.8;
+
+export interface BilibiliViewportContext {
+  readonly viewportWidth?: number;
+  readonly viewportHeight?: number;
+  readonly locationSearch?: string;
+}
 
 function sanitizeInset(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     return 0;
   }
-  return Math.min(MAX_SAFE_INSET_PX, value);
+  return Math.min(MAX_BILIBILI_SAFE_INSET_PX, Math.round(value));
+}
+
+export function isBilibiliMobilePreviewSearch(
+  search: string | undefined,
+): boolean {
+  if (!search) {
+    return false;
+  }
+  const params = new URLSearchParams(search);
+  return params.get("preview") === "1" && params.get("mobile") === "1";
 }
 
 /**
- * Computes safe viewport insets for Bilibili Toy across Web (PC), the Bilibili
- * Toy mobile simulator, and Bilibili App (immersive & non-immersive).
+ * Resolves safe viewport insets across all Bilibili Toy host environments:
  *
- * Official toy-sdk.js notes:
- * - On Web and in Bilibili's web previewer, container APIs are unsupported, yet
- *   Bilibili overlays a status bar (~44-47px) plus floating Follow / Capsule
- *   buttons (~36-40px) reaching ~84-88px from the top on mobile.
- * - In Bilibili App WebView, CSS env(safe-area-inset-*) often reports 0.
- * - safeArea.top covers the system status bar in immersive mode (typically 0 in
- *   non-immersive mode) and excludes the floating top-left/top-right capsules.
+ * 1. Bilibili App non-immersive mode (legacy header): host offsets top chrome
+ *    outside the WebView and reports immersive=false, safeArea.top=0 -> 0px.
+ * 2. Bilibili App immersive mode (default for newly published Toys): host
+ *    overlays status bar (reported in safeArea.top) AND floating capsules
+ *    (explicitly excluded from safeArea per official docs) -> add capsule
+ *    clearance unless safeArea.top already covers the combined header (>= 84px).
+ * 3. Bilibili creator mobile previewer (?preview=1&mobile=1): runs in desktop
+ *    Web where SDK container APIs throw unsupported. Legacy Toys get a 100px
+ *    outer header (375x632 iframe, aspect ~1.69 -> 0px); immersive Toys overlay
+ *    status bar + capsules inside the full 375x732 iframe (aspect ~1.95 -> 88px).
+ * 4. PC Web / external browsers -> 0px.
  */
 export function computeBilibiliSafeInsets(
   state: BilibiliContainerState | null | undefined,
-  viewportWidth: number,
+  context?: number | BilibiliViewportContext,
 ): ResolvedBilibiliSafeInsets {
-  const deviceType = state?.deviceType;
-  const isCompact =
-    deviceType === "phone" ||
-    deviceType === "tablet" ||
-    (deviceType !== "desktop" && viewportWidth <= 900);
+  const ctx: BilibiliViewportContext =
+    typeof context === "number" ? { viewportWidth: context } : (context ?? {});
 
-  const fallbackTop = isCompact
-    ? MOBILE_BILIBILI_TOOLBAR_CLEARANCE_PX
-    : DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX;
-
-  const rawTop = sanitizeInset(state?.safeArea?.top);
-  let top: number;
-  if (rawTop <= 0) {
+  if (!state) {
+    const width = ctx.viewportWidth ?? 0;
+    const height = ctx.viewportHeight ?? 0;
     if (
-      isCompact &&
-      (state?.immersive === false || state?.orientation === "landscape")
+      isBilibiliMobilePreviewSearch(ctx.locationSearch) &&
+      width > 0 &&
+      height > 0 &&
+      height / width >= BILIBILI_IMMERSIVE_PREVIEW_MIN_ASPECT
     ) {
-      // Non-immersive portrait (container offsets status bar) or landscape
-      // (no top status bar): keep clearance for floating capsules only.
-      top = APP_NON_IMMERSIVE_CLEARANCE_PX;
-    } else {
-      top = fallbackTop;
+      return {
+        top: BILIBILI_IMMERSIVE_PORTRAIT_MIN_TOP_PX,
+        right: 0,
+        bottom: 0,
+        left: 0,
+      };
     }
-  } else if (rawTop < FULL_TOPBAR_SDK_THRESHOLD_PX) {
-    // Status-bar-only inset reported by App SDK: add floating capsule clearance.
-    const minCapsuleTop = isCompact
-      ? APP_NON_IMMERSIVE_CLEARANCE_PX
-      : DESKTOP_BILIBILI_TOOLBAR_CLEARANCE_PX;
-    top = Math.max(
-      minCapsuleTop,
-      Math.round(rawTop + APP_BILIBILI_CAPSULE_CLEARANCE_PX),
-    );
-  } else {
-    // Host already included full top bar height: add modest breathing room only.
-    top = Math.round(rawTop + 10);
+    return { top: 0, right: 0, bottom: 0, left: 0 };
   }
 
-  const right = Math.round(sanitizeInset(state?.safeArea?.right));
-  const left = Math.round(sanitizeInset(state?.safeArea?.left));
-  const rawBottom = sanitizeInset(state?.safeArea?.bottom);
-  const bottom = Math.round(
-    Math.max(MIN_BILIBILI_BOTTOM_INSET_PX, rawBottom + 12),
-  );
+  const rawTop = sanitizeInset(state.safeArea?.top);
+  const right = sanitizeInset(state.safeArea?.right);
+  const bottom = sanitizeInset(state.safeArea?.bottom);
+  const left = sanitizeInset(state.safeArea?.left);
 
-  return { top, right, bottom, left };
+  if (state.immersive === false && rawTop === 0) {
+    return { top: 0, right, bottom, left };
+  }
+
+  const isImmersive = state.immersive === true || rawTop > 0;
+  if (!isImmersive) {
+    return { top: 0, right, bottom, left };
+  }
+
+  const vpWidth =
+    typeof state.viewport?.width === "number" && state.viewport.width > 0
+      ? state.viewport.width
+      : (ctx.viewportWidth ?? 0);
+  const vpHeight =
+    typeof state.viewport?.height === "number" && state.viewport.height > 0
+      ? state.viewport.height
+      : (ctx.viewportHeight ?? 0);
+  const isLandscape =
+    state.orientation === "landscape" ||
+    (state.orientation !== "portrait" &&
+      vpWidth > 0 &&
+      vpHeight > 0 &&
+      vpWidth > vpHeight);
+
+  let top = rawTop;
+  if (rawTop < BILIBILI_FULL_TOPBAR_THRESHOLD_PX) {
+    top = isLandscape
+      ? Math.max(
+          rawTop + BILIBILI_CAPSULE_CLEARANCE_PX,
+          BILIBILI_CAPSULE_CLEARANCE_PX,
+        )
+      : Math.max(
+          rawTop + BILIBILI_CAPSULE_CLEARANCE_PX,
+          BILIBILI_IMMERSIVE_PORTRAIT_MIN_TOP_PX,
+        );
+  }
+
+  return {
+    top: Math.min(MAX_BILIBILI_SAFE_INSET_PX, top),
+    right,
+    bottom,
+    left,
+  };
 }
 
 export interface StyleTargetLike {
@@ -155,6 +210,8 @@ export interface InitBilibiliContainerOptions {
   readonly target?: StyleTargetLike;
   readonly getSdk?: () => BilibiliToySdkLike | undefined;
   readonly getViewportWidth?: () => number;
+  readonly getViewportHeight?: () => number;
+  readonly getLocationSearch?: () => string;
   readonly sdkScriptElement?: EventTarget | null;
   readonly resizeTarget?: EventTarget | null;
 }
@@ -172,6 +229,12 @@ export function initBilibiliContainerInsets(
   const getViewportWidth =
     options.getViewportWidth ??
     (() => (typeof window !== "undefined" ? window.innerWidth : 1280));
+  const getViewportHeight =
+    options.getViewportHeight ??
+    (() => (typeof window !== "undefined" ? window.innerHeight : 720));
+  const getLocationSearch =
+    options.getLocationSearch ??
+    (() => (typeof window !== "undefined" ? window.location.search : ""));
   const getSdk =
     options.getSdk ??
     (() =>
@@ -209,7 +272,17 @@ export function initBilibiliContainerInsets(
       state.viewport.width > 0
         ? state.viewport.width
         : getViewportWidth();
-    const insets = computeBilibiliSafeInsets(latestState, width);
+    const height =
+      typeof state?.viewport?.height === "number" &&
+      Number.isFinite(state.viewport.height) &&
+      state.viewport.height > 0
+        ? state.viewport.height
+        : getViewportHeight();
+    const insets = computeBilibiliSafeInsets(latestState, {
+      viewportWidth: width,
+      viewportHeight: height,
+      locationSearch: getLocationSearch(),
+    });
     applyBilibiliSafeInsets(target, insets, latestState);
   };
 
