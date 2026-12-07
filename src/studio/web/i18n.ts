@@ -402,6 +402,8 @@ export const UI_COPY = {
     "camera.insecure":
       "当前浏览器无法启用摄像头：手机端需要通过 HTTPS（https://）或本机 127.0.0.1 访问才能授权摄像头",
     "camera.denied": "摄像头权限被拒绝，请在浏览器站点设置中允许摄像头后重试",
+    "camera.toyDenied": "B站未获得摄像头授权，请允许 B站的摄像头请求后重试。",
+    "camera.toyUnavailable": "暂时无法通过 B站 Toy 启动摄像头，请刷新页面后重试。",
     "camera.notFound": "没有找到可用摄像头，请检查设备连接或切换前置/后置镜头",
     "camera.inUse": "摄像头被其他应用占用，关闭后重试",
     "camera.generic": "无法打开摄像头，请检查设备状态或浏览器权限后重试",
@@ -622,6 +624,10 @@ export const UI_COPY = {
       "Camera unavailable here: mobile browsers require HTTPS (https://) or local 127.0.0.1 to grant camera access.",
     "camera.denied":
       "Camera permission denied. Allow camera access in browser site settings and retry.",
+    "camera.toyDenied":
+      "Bilibili could not access your camera. Allow Bilibili's camera request and try again.",
+    "camera.toyUnavailable":
+      "Bilibili Toy could not start the camera. Reload the page and try again.",
     "camera.notFound":
       "No camera found. Check your device connection or switch front/rear camera.",
     "camera.inUse":
@@ -846,6 +852,10 @@ export const UI_COPY = {
       "このブラウザではカメラを起動できません：モバイルでは HTTPS（https://）または 127.0.0.1 で開く必要があります。",
     "camera.denied":
       "カメラ権限が拒否されました。ブラウザのサイト設定でカメラを許可してから再試行してください。",
+    "camera.toyDenied":
+      "Bilibili のカメラアクセスが許可されていません。アクセスを許可してから再試行してください。",
+    "camera.toyUnavailable":
+      "Bilibili Toy でカメラを起動できませんでした。ページを再読み込みしてから再試行してください。",
     "camera.notFound":
       "利用可能なカメラが見つかりません。接続確認またはカメラ切替を試してください。",
     "camera.inUse":
@@ -1070,6 +1080,10 @@ export const UI_COPY = {
       "카메라를 열 수 없습니다: 모바일 브라우저는 HTTPS(https://) 또는 로컬 127.0.0.1 접속이 필요합니다.",
     "camera.denied":
       "카메라 권한이 거부되었습니다. 브라우저 사이트 설정에서 카메라를 허용한 뒤 다시 시도하세요.",
+    "camera.toyDenied":
+      "Bilibili의 카메라 접근이 허용되지 않았습니다. 카메라 접근을 허용한 뒤 다시 시도하세요.",
+    "camera.toyUnavailable":
+      "Bilibili Toy에서 카메라를 열 수 없습니다. 페이지를 새로고침한 뒤 다시 시도하세요.",
     "camera.notFound":
       "사용 가능한 카메라를 찾지 못했습니다. 장치 연결을 확인하거나 카메라를 전환해 보세요.",
     "camera.inUse":

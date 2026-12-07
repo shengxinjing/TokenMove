@@ -2037,6 +2037,10 @@ button:focus-visible {
     max-height: 62svh;
   }
 
+  .hud-banner {
+    display: none;
+  }
+
   .panel-progress {
     order: 2;
   }
@@ -2213,16 +2217,6 @@ button:focus-visible {
     bottom: 10px;
     flex-wrap: wrap;
     gap: 6px;
-  }
-
-  .hud-banner {
-    flex: 1 1 220px;
-    padding: 8px 11px;
-    gap: 8px;
-  }
-
-  .hud-guidance {
-    font-size: 0.84rem;
   }
 
   .btn.stage-cancel-btn {

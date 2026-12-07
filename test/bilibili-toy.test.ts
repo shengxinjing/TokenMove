@@ -13,6 +13,11 @@ import {
   initBilibiliContainerInsets,
 } from "../src/studio/web/bilibili-container.js";
 import {
+  CameraCancelledError,
+  CameraStartError,
+  startCamera,
+} from "../src/studio/web/camera.js";
+import {
   getStudioRuntimeMode,
   normalizeStudioRuntimeMode,
   resolvePoseAssetUrls,
@@ -92,6 +97,88 @@ function extractZipEntry(zipBuf: Buffer, entry: ZipEntryRecord): Buffer {
   }
   throw new Error(`Unsupported ZIP method: ${entry.method}`);
 }
+
+test("embedded Toy camera requests the SDK synchronously and releases even a late stream", async (t) => {
+  const requests: string[] = [];
+  const stoppedByHost: MediaStream[] = [];
+  let stoppedTracks = 0;
+  let denyRequest = false;
+  let resolveStream = (_stream: MediaStream): void => {
+    assert.fail("Camera was never requested");
+  };
+  const toy = {
+    requestCamera: ({ facingMode }: { facingMode: string }) => {
+      requests.push(facingMode);
+      if (denyRequest) {
+        return Promise.reject(Object.assign(new Error("BusinessDenied"), { type: "user_denied" }));
+      }
+      return new Promise<MediaStream>((resolve) => {
+        resolveStream = resolve;
+      });
+    },
+    stopMedia: async (stream: MediaStream) => {
+      stoppedByHost.push(stream);
+    },
+  };
+  for (const [key, value] of Object.entries({
+    window: { toy },
+    document: { hidden: false },
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (original) {
+        Object.defineProperty(globalThis, key, original);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
+    });
+  }
+
+  const track = Object.assign(new EventTarget(), {
+    stop: () => {
+      stoppedTracks += 1;
+    },
+  });
+  const stream = { getTracks: () => [track] } as unknown as MediaStream;
+  const video = {
+    srcObject: null,
+    play: async () => {},
+    pause: () => {},
+  } as unknown as HTMLVideoElement;
+  const options = {
+    useToySdk: true,
+    video,
+    isCancelled: () => false,
+    onTrackEnded: () => assert.fail("Camera unexpectedly disconnected"),
+  } as const;
+
+  const started = startCamera({ ...options, facingMode: "environment" });
+  assert.deepEqual(requests, ["environment"]);
+  resolveStream(stream);
+  const handle = await started;
+  assert.equal(video.srcObject, stream);
+  handle.stop();
+  handle.stop();
+  assert.equal(video.srcObject, null);
+  assert.deepEqual(stoppedByHost, [stream]);
+  assert.equal(stoppedTracks, 1);
+
+  const abort = new AbortController();
+  const cancelled = startCamera({ ...options, signal: abort.signal });
+  assert.deepEqual(requests, ["environment", "user"]);
+  abort.abort();
+  resolveStream(stream);
+  await assert.rejects(cancelled, CameraCancelledError);
+  assert.equal(video.srcObject, null);
+  assert.deepEqual(stoppedByHost, [stream, stream]);
+  assert.equal(stoppedTracks, 2);
+
+  denyRequest = true;
+  await assert.rejects(startCamera(options), (error: unknown) =>
+    error instanceof CameraStartError && error.permissionDenied,
+  );
+});
 
 test("normalizeStudioRuntimeMode and resolvePoseAssetUrls map bilibili-toy assets to whitelisted extensions", () => {
   assert.equal(normalizeStudioRuntimeMode(undefined), "local");

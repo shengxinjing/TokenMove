@@ -1,0 +1,4 @@
+interface:
+  display_name: "tokenmove (TokenMove)"
+  short_description: "Zero-install rotated movement breaks via TokenMove web Studio."
+  default_prompt: "Use $tokenmove to open a rotated TokenMove web exercise break or schedule non-intrusive desk stretch reminders."

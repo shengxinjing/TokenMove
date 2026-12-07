@@ -315,6 +315,7 @@
         display: inline-flex;
         align-items: center;
         gap: 10px;
+        max-width: 100%;
         padding: 6px 6px 6px 14px;
         border-radius: 11px;
         background: var(--tm-surface);
@@ -327,6 +328,9 @@
         font-size: 0.84rem;
         font-weight: 600;
         color: var(--tm-ink);
+        min-width: 0;
+        overflow-x: auto;
+        white-space: nowrap;
       }
 
       .cmd-prefix {
@@ -819,10 +823,46 @@
         gap: 10px;
       }
 
+      .qs-panel-wrap {
+        min-width: 0;
+      }
+
+      .qs-tabs {
+        display: inline-flex;
+        padding: 3px;
+        border-radius: 10px;
+        background: var(--tm-surface-soft);
+        border: 1px solid var(--tm-border);
+        gap: 2px;
+        margin-bottom: 12px;
+      }
+
+      .qs-tab-btn {
+        border: 0;
+        background: transparent;
+        color: var(--tm-text-soft);
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 5px 12px;
+        border-radius: 7px;
+        cursor: pointer;
+        transition: background 140ms ease, color 140ms ease;
+      }
+
+      .qs-tab-btn[aria-pressed="true"] {
+        background: var(--tm-surface);
+        color: var(--tm-ink);
+        box-shadow: var(--tm-shadow-sm);
+      }
+
       .qs-cmds {
         display: flex;
         flex-direction: column;
         gap: 10px;
+      }
+
+      .qs-cmds[hidden] {
+        display: none;
       }
 
       .qs-row {
@@ -836,8 +876,13 @@
         border: 1px solid var(--tm-border);
       }
 
+      .qs-row-wrap {
+        align-items: flex-start;
+      }
+
       .qs-row-text {
         min-width: 0;
+        flex: 1;
       }
 
       .qs-row-label {
@@ -856,6 +901,33 @@
         color: var(--tm-ink);
         white-space: nowrap;
         overflow-x: auto;
+      }
+
+      .qs-row code.qs-prompt-code {
+        white-space: normal;
+        overflow-x: visible;
+        word-break: break-word;
+        line-height: 1.5;
+        font-size: 0.79rem;
+        font-weight: 500;
+      }
+
+      .qs-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 2px;
+      }
+
+      .qs-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--tm-mint-soft);
+        color: #08704d;
+        font-size: 0.74rem;
+        font-weight: 700;
       }
 
       /* Footer */
@@ -1413,7 +1485,7 @@
         <nav class="nav-links" aria-label="Main navigation">
           <a href="#features" data-i18n="nav.features">核心特点</a>
           <a href="#exercises" data-i18n="nav.exercises">内置动作</a>
-          <a href="#quickstart" data-i18n="nav.quickstart">快速上手</a>
+          <a href="#quickstart" data-i18n="nav.quickstart">Agent 联动</a>
         </nav>
 
         <div class="header-actions">
@@ -1459,7 +1531,7 @@
             </h1>
 
             <p class="hero-lead" data-i18n="hero.lead">
-              写代码久了自动提醒动一下。本地摄像头离线识别动作，视频帧永不离开浏览器，也绝不阻断你的 AI Agent。
+              打开网页就能练，还能让 Claude Code、Codex 或 OpenClaw 定时提醒你动一分钟。本地摄像头离线识别，视频帧永不离开浏览器，绝不阻断你的 AI Agent。
             </p>
 
             <div class="hero-actions">
@@ -1467,11 +1539,11 @@
                 立即在线体验 →
               </a>
               <div class="cmd-pill">
-                <code><span class="cmd-prefix">$</span>npx tokenmove</code>
+                <code><span class="cmd-prefix">$</span>npx skills add shengxinjing/TokenMove</code>
                 <button
                   type="button"
                   class="copy-btn"
-                  data-copy="npx tokenmove"
+                  data-copy="npx skills add shengxinjing/TokenMove"
                   data-i18n="btn.copy"
                 >
                   复制
@@ -1922,9 +1994,9 @@
         <div class="container">
           <div class="qs-card">
             <div class="qs-copy">
-              <h2 class="section-title" data-i18n="qs.title">30 秒接上本地提醒</h2>
+              <h2 class="section-title" data-i18n="qs.title">让 AI Agent 督促你动一动</h2>
               <p data-i18n="qs.desc">
-                想直接练就打开浏览器；想要按 Token 消耗或定时自动提醒，一行命令启动本地守护进程。
+                零安装纯网页即用：安装官方 Skill 或直接复制一句话给 Agent，自动轮换 10 个动作、锁屏离座不打扰；需要本地常驻守护进程也可切到 CLI。
               </p>
               <div class="qs-actions">
                 <a class="btn btn-primary" href="./studio/" data-i18n="qs.ctaStudio">
@@ -1942,40 +2014,116 @@
               </div>
             </div>
 
-            <div class="qs-cmds">
-              <div class="qs-row">
-                <div class="qs-row-text">
-                  <span class="qs-row-label" data-i18n="qs.c1Label">零安装快速启动</span>
-                  <code>npx tokenmove</code>
-                </div>
-                <button type="button" class="copy-btn" data-copy="npx tokenmove" data-i18n="btn.copy">
-                  复制
-                </button>
-              </div>
-
-              <div class="qs-row">
-                <div class="qs-row-text">
-                  <span class="qs-row-label" data-i18n="qs.c2Label">每 30 分钟定时提醒</span>
-                  <code>tokenmove daemon --interval 30</code>
-                </div>
+            <div class="qs-panel-wrap">
+              <div class="qs-tabs" role="group" aria-label="Quickstart mode">
                 <button
                   type="button"
-                  class="copy-btn"
-                  data-copy="tokenmove daemon --interval 30"
-                  data-i18n="btn.copy"
+                  class="qs-tab-btn"
+                  data-qs-tab="agent"
+                  aria-pressed="true"
+                  data-i18n="qs.tabAgent"
                 >
-                  复制
+                  AI Agent 零安装
+                </button>
+                <button
+                  type="button"
+                  class="qs-tab-btn"
+                  data-qs-tab="cli"
+                  aria-pressed="false"
+                  data-i18n="qs.tabCli"
+                >
+                  本地 CLI 守护进程
                 </button>
               </div>
 
-              <div class="qs-row">
-                <div class="qs-row-text">
-                  <span class="qs-row-label" data-i18n="qs.c3Label">随时主动打卡运动</span>
-                  <code>tokenmove move</code>
+              <div class="qs-cmds" data-qs-panel="agent">
+                <div class="qs-row">
+                  <div class="qs-row-text">
+                    <span class="qs-row-label" data-i18n="qs.a1Label">安装官方 Agent Skill（Claude Code / Codex / OpenClaw）</span>
+                    <code>npx skills add shengxinjing/TokenMove</code>
+                  </div>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    data-copy="npx skills add shengxinjing/TokenMove"
+                    data-i18n="btn.copy"
+                  >
+                    复制
+                  </button>
                 </div>
-                <button type="button" class="copy-btn" data-copy="tokenmove move" data-i18n="btn.copy">
-                  复制
-                </button>
+
+                <div class="qs-row qs-row-wrap">
+                  <div class="qs-row-text">
+                    <span class="qs-row-label" data-i18n="qs.a2Label">或免安装直接发给 Agent 的一句话</span>
+                    <code class="qs-prompt-code" data-i18n="qs.a2Prompt">每 30 分钟或跑完长任务后，提醒我起身做 1 分钟 TokenMove：轮换打开 https://tokenmove.deepdrink.ai/studio/?exercise=&lt;id&gt;（neck-write、punch-bag、shoulder-shrug、air-shot、neck-tilt、iron-shoulder、side-bend、chest-open、overhead-reach、squat）。锁屏或离开工位时跳过，绝不打断正在执行的任务。</code>
+                  </div>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    data-copy-i18n="qs.a2Prompt"
+                    data-i18n="btn.copy"
+                  >
+                    复制
+                  </button>
+                </div>
+
+                <div class="qs-row qs-row-wrap">
+                  <div class="qs-row-text">
+                    <span class="qs-row-label" data-i18n="qs.a3Label">Claude Code 一键定时（/loop 30m）</span>
+                    <code class="qs-prompt-code" data-i18n="qs.a3Prompt">/loop 30m 如果我还在电脑前，用一句简短通知和轮换后的 https://tokenmove.deepdrink.ai/studio/?exercise=&lt;id&gt; 链接提醒我活动 1 分钟。</code>
+                  </div>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    data-copy-i18n="qs.a3Prompt"
+                    data-i18n="btn.copy"
+                  >
+                    复制
+                  </button>
+                </div>
+
+                <div class="qs-chips">
+                  <span class="qs-chip" data-i18n="qs.chip1">零安装纯网页</span>
+                  <span class="qs-chip" data-i18n="qs.chip2">10 个动作自动轮换</span>
+                  <span class="qs-chip" data-i18n="qs.chip3">锁屏离座不打扰</span>
+                </div>
+              </div>
+
+              <div class="qs-cmds" data-qs-panel="cli" hidden>
+                <div class="qs-row">
+                  <div class="qs-row-text">
+                    <span class="qs-row-label" data-i18n="qs.c1Label">零安装快速启动</span>
+                    <code>npx tokenmove</code>
+                  </div>
+                  <button type="button" class="copy-btn" data-copy="npx tokenmove" data-i18n="btn.copy">
+                    复制
+                  </button>
+                </div>
+
+                <div class="qs-row">
+                  <div class="qs-row-text">
+                    <span class="qs-row-label" data-i18n="qs.c2Label">每 30 分钟定时提醒</span>
+                    <code>tokenmove daemon --interval 30</code>
+                  </div>
+                  <button
+                    type="button"
+                    class="copy-btn"
+                    data-copy="tokenmove daemon --interval 30"
+                    data-i18n="btn.copy"
+                  >
+                    复制
+                  </button>
+                </div>
+
+                <div class="qs-row">
+                  <div class="qs-row-text">
+                    <span class="qs-row-label" data-i18n="qs.c3Label">随时主动打卡运动</span>
+                    <code>tokenmove move</code>
+                  </div>
+                  <button type="button" class="copy-btn" data-copy="tokenmove move" data-i18n="btn.copy">
+                    复制
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -2196,12 +2344,12 @@
           zh: {
             "nav.features": "核心特点",
             "nav.exercises": "内置动作",
-            "nav.quickstart": "快速上手",
+            "nav.quickstart": "Agent 联动",
             "nav.tryOnline": "在线体验",
             "hero.eyebrow": "100% 本地离线 · 不打断 AI 编程",
             "hero.titleLine1": "身体是",
             "hero.titleLine2": "烧 Token 的本钱",
-            "hero.lead": "写代码久了自动提醒动一下。本地摄像头离线识别动作，视频帧永不离开浏览器，也绝不阻断你的 AI Agent。",
+            "hero.lead": "打开网页就能练，还能让 Claude Code、Codex 或 OpenClaw 定时提醒你动一分钟。本地摄像头离线识别，视频帧永不离开浏览器，绝不阻断你的 AI Agent。",
             "hero.ctaPrimary": "立即在线体验 →",
             "btn.copy": "复制",
             "btn.copied": "已复制",
@@ -2260,10 +2408,20 @@
             "ex.e9Meta": "15 球 · 约 45 秒",
             "ex.e10Title": "铁山靠",
             "ex.e10Meta": "20 靠 · 约 40 秒",
-            "qs.title": "30 秒接上本地提醒",
-            "qs.desc": "想直接练就打开浏览器；想要按 Token 消耗或定时自动提醒，一行命令启动本地守护进程。",
+            "qs.title": "让 AI Agent 督促你动一动",
+            "qs.desc": "零安装纯网页即用：安装官方 Skill 或直接复制一句话给 Agent，自动轮换 10 个动作、锁屏离座不打扰；需要本地常驻守护进程也可切到 CLI。",
             "qs.ctaStudio": "打开在线 Pose Studio →",
             "qs.ctaDocs": "查看文档",
+            "qs.tabAgent": "AI Agent 零安装",
+            "qs.tabCli": "本地 CLI 守护进程",
+            "qs.a1Label": "安装官方 Agent Skill（Claude Code / Codex / OpenClaw）",
+            "qs.a2Label": "或免安装直接发给 Agent 的一句话",
+            "qs.a2Prompt": "每 30 分钟或跑完长任务后，提醒我起身做 1 分钟 TokenMove：轮换打开 https://tokenmove.deepdrink.ai/studio/?exercise=<id>（neck-write、punch-bag、shoulder-shrug、air-shot、neck-tilt、iron-shoulder、side-bend、chest-open、overhead-reach、squat）。锁屏或离开工位时跳过，绝不打断正在执行的任务。",
+            "qs.a3Label": "Claude Code 一键定时（/loop 30m）",
+            "qs.a3Prompt": "/loop 30m 如果我还在电脑前，用一句简短通知和轮换后的 https://tokenmove.deepdrink.ai/studio/?exercise=<id> 链接提醒我活动 1 分钟。",
+            "qs.chip1": "零安装纯网页",
+            "qs.chip2": "10 个动作自动轮换",
+            "qs.chip3": "锁屏离座不打扰",
             "qs.c1Label": "零安装快速启动",
             "qs.c2Label": "每 30 分钟定时提醒",
             "qs.c3Label": "随时主动打卡运动",
@@ -2287,12 +2445,12 @@
           en: {
             "nav.features": "Features",
             "nav.exercises": "Exercises",
-            "nav.quickstart": "Quickstart",
+            "nav.quickstart": "Agent Setup",
             "nav.tryOnline": "Try Online",
             "hero.eyebrow": "100% Local Offline · Non-Blocking",
             "hero.titleLine1": "Burn Tokens,",
             "hero.titleLine2": "Move Your Body.",
-            "hero.lead": "Gentle movement breaks triggered by AI token usage or active time. Verified 100% locally in your browser without ever blocking your coding agent.",
+            "hero.lead": "Zero-install web Pose Studio plus gentle movement reminders from Claude Code, Codex, or OpenClaw. Camera inference runs 100% locally in your browser without blocking your agent.",
             "hero.ctaPrimary": "Try Pose Studio →",
             "btn.copy": "Copy",
             "btn.copied": "Copied",
@@ -2351,10 +2509,20 @@
             "ex.e9Meta": "15 shots · ~45s",
             "ex.e10Title": "Iron Shoulder",
             "ex.e10Meta": "20 pops · ~40s",
-            "qs.title": "Set Up Local Reminders in 30s",
-            "qs.desc": "Try instantly in the browser, or run one command to get automatic token and timer reminders.",
+            "qs.title": "Let Your AI Agent Remind You to Move",
+            "qs.desc": "Zero install in the browser: add the official Agent Skill or paste one sentence to rotate all 10 exercises and skip when away. Switch to CLI anytime for an offline local daemon.",
             "qs.ctaStudio": "Open Pose Studio →",
             "qs.ctaDocs": "Read Docs",
+            "qs.tabAgent": "AI Agent (Zero Install)",
+            "qs.tabCli": "Local CLI Daemon",
+            "qs.a1Label": "Install official Agent Skill (Claude Code / Codex / OpenClaw)",
+            "qs.a2Label": "Or paste one sentence directly (zero install)",
+            "qs.a2Prompt": "Remind me to take a 1-minute TokenMove break every 30 minutes or after long tasks: rotate across https://tokenmove.deepdrink.ai/studio/?exercise=<id> (neck-write, punch-bag, shoulder-shrug, air-shot, neck-tilt, iron-shoulder, side-bend, chest-open, overhead-reach, squat). Skip when locked or away, and never interrupt running tasks.",
+            "qs.a3Label": "Claude Code one-line loop (/loop 30m)",
+            "qs.a3Prompt": "/loop 30m Remind me with a short desktop notice and a rotated https://tokenmove.deepdrink.ai/studio/?exercise=<id> link when I am active at my desk.",
+            "qs.chip1": "Zero-install web",
+            "qs.chip2": "Rotates 10 moves",
+            "qs.chip3": "Skips when away",
             "qs.c1Label": "Quick start (no install)",
             "qs.c2Label": "Remind every 30 active minutes",
             "qs.c3Label": "Manual check-in anytime",
@@ -2378,12 +2546,12 @@
           ja: {
             "nav.features": "特徴",
             "nav.exercises": "エクササイズ",
-            "nav.quickstart": "はじめに",
+            "nav.quickstart": "Agent 連携",
             "nav.tryOnline": "オンライン体験",
             "hero.eyebrow": "100% ローカル処理 · AI を止めない",
             "hero.titleLine1": "トークンを燃やす前に、",
             "hero.titleLine2": "まず体を動かそう。",
-            "hero.lead": "開発作業の合間にやさしく運動リマインド。カメラ解析はすべてブラウザ内で完結し、AI エージェントを一切止めません。",
+            "hero.lead": "ブラウザだけで即スタート。Claude Code・Codex・OpenClaw が定期的・作業後にやさしく運動を通知。姿勢解析はすべてローカル完結で AI を止めません。",
             "hero.ctaPrimary": "今すぐオンライン体験 →",
             "btn.copy": "コピー",
             "btn.copied": "コピー済み",
@@ -2442,10 +2610,20 @@
             "ex.e9Meta": "15 本 · 約 45 秒",
             "ex.e10Title": "鉄山靠",
             "ex.e10Meta": "20 回 · 約 40 秒",
-            "qs.title": "30 秒でローカル通知を開始",
-            "qs.desc": "すぐ試すならブラウザから。自動リマインドを使うなら 1 行のコマンドで起動できます。",
+            "qs.title": "AI エージェントが運動をやさしく通知",
+            "qs.desc": "インストール不要でブラウザ完結。公式 Skill を追加するか一言送るだけで 10 種を自動ローテーションし離席時はスキップします。ローカル常駐には CLI も使えます。",
             "qs.ctaStudio": "Pose Studio を開く →",
             "qs.ctaDocs": "ドキュメント",
+            "qs.tabAgent": "AI エージェント",
+            "qs.tabCli": "ローカル CLI",
+            "qs.a1Label": "公式 Agent Skill を追加（Claude Code / Codex / OpenClaw）",
+            "qs.a2Label": "インストール不要で Agent にそのまま送る一文",
+            "qs.a2Prompt": "30分ごと、または重いタスク完了後に 1 分間の TokenMove 運動を通知してください：https://tokenmove.deepdrink.ai/studio/?exercise=<id>（neck-write, punch-bag, shoulder-shrug, air-shot, neck-tilt, iron-shoulder, side-bend, chest-open, overhead-reach, squat）を順番に案内し、画面ロック中や離席時はスキップして実行中の作業を絶対に止めないでください。",
+            "qs.a3Label": "Claude Code 定期ループ（/loop 30m）",
+            "qs.a3Prompt": "/loop 30m デスクで作業中なら、短い通知とローテーションした https://tokenmove.deepdrink.ai/studio/?exercise=<id> リンクで 1 分間の運動を知らせて。",
+            "qs.chip1": "インストール不要 Web",
+            "qs.chip2": "10 種を自動切替",
+            "qs.chip3": "離席・ロック時は停止",
             "qs.c1Label": "インストール不要で開始",
             "qs.c2Label": "30 分ごとの定期リマインド",
             "qs.c3Label": "いつでも手動チェックイン",
@@ -2469,12 +2647,12 @@
           ko: {
             "nav.features": "핵심 특징",
             "nav.exercises": "운동 목록",
-            "nav.quickstart": "빠른 시작",
+            "nav.quickstart": "Agent 연동",
             "nav.tryOnline": "바로 체험",
             "hero.eyebrow": "100% 로컬 오프라인 · AI 코딩 방해 없음",
             "hero.titleLine1": "건강이 곧",
             "hero.titleLine2": "토큰을 태우는 밑천",
-            "hero.lead": "코딩 중 토큰 사용량이나 작업 시간에 맞춰 부드럽게 스트레칭을 알려줍니다. 모든 동작 인식은 브라우저 로컬에서만 실행됩니다.",
+            "hero.lead": "설치 없이 웹에서 바로 시작하고, Claude Code·Codex·OpenClaw가 주기적으로 스트레칭을 알려줍니다. 자세 인식은 브라우저 로컬에서만 실행되어 에이전트를 멈추지 않습니다.",
             "hero.ctaPrimary": "온라인 바로 체험 →",
             "btn.copy": "복사",
             "btn.copied": "복사됨",
@@ -2533,10 +2711,20 @@
             "ex.e9Meta": "15골 · 약 45초",
             "ex.e10Title": "철산고",
             "ex.e10Meta": "20회 · 약 40초",
-            "qs.title": "30초 만에 로컬 알림 연결",
-            "qs.desc": "바로 움직이려면 브라우저에서, 자동 알림을 원하면 명령어 한 줄로 로컬 데몬을 실행하세요.",
+            "qs.title": "AI 에이전트가 스트레칭을 알려줍니다",
+            "qs.desc": "설치 없이 브라우저로 바로 실행하세요. 공식 Skill을 추가하거나 한 문장만 입력하면 10가지 운동을 순환 추천하고 자리 비움 시 건너뜁니다. 로컬 데몬이 필요하면 CLI를 사용하세요.",
             "qs.ctaStudio": "Pose Studio 열기 →",
             "qs.ctaDocs": "문서 보기",
+            "qs.tabAgent": "AI 에이전트",
+            "qs.tabCli": "로컬 CLI",
+            "qs.a1Label": "공식 Agent Skill 설치 (Claude Code / Codex / OpenClaw)",
+            "qs.a2Label": "설치 없이 에이전트에 바로 입력할 한 문장",
+            "qs.a2Prompt": "30분마다 또는 긴 작업이 끝난 뒤 1분 TokenMove 스트레칭을 알려주세요: https://tokenmove.deepdrink.ai/studio/?exercise=<id> (neck-write, punch-bag, shoulder-shrug, air-shot, neck-tilt, iron-shoulder, side-bend, chest-open, overhead-reach, squat)를 순서대로 순환 안내하고, 화면 잠금이나 자리 비움 시 건너뛰며 실행 중인 작업을 방해하지 마세요.",
+            "qs.a3Label": "Claude Code 주기 알림 (/loop 30m)",
+            "qs.a3Prompt": "/loop 30m 자리에 있으면 짧은 알림과 순환된 https://tokenmove.deepdrink.ai/studio/?exercise=<id> 링크로 1분 스트레칭을 알려줘.",
+            "qs.chip1": "무설치 웹 실행",
+            "qs.chip2": "10가지 동작 순환",
+            "qs.chip3": "자리 비움 시 건너뜀",
             "qs.c1Label": "설치 없이 바로 실행",
             "qs.c2Label": "30분마다 정기 알림",
             "qs.c3Label": "언제든 수동 운동 체크인",
@@ -2878,9 +3066,10 @@
           }
         }
 
-        document.querySelectorAll("[data-copy]").forEach((btn) => {
+        document.querySelectorAll("[data-copy], [data-copy-i18n]").forEach((btn) => {
           btn.addEventListener("click", async () => {
-            const text = btn.getAttribute("data-copy") || "";
+            const copyKey = btn.getAttribute("data-copy-i18n");
+            const text = copyKey ? t(copyKey) : (btn.getAttribute("data-copy") || "");
             await copyPlainText(text);
             btn.setAttribute("data-copied", "true");
             btn.textContent = t("btn.copied");
@@ -2888,6 +3077,22 @@
               btn.removeAttribute("data-copied");
               btn.textContent = t("btn.copy");
             }, 1400);
+          });
+        });
+
+        document.querySelectorAll("[data-qs-tab]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextTab = btn.getAttribute("data-qs-tab");
+            if (!nextTab) return;
+            document.querySelectorAll("[data-qs-tab]").forEach((tabBtn) => {
+              tabBtn.setAttribute(
+                "aria-pressed",
+                tabBtn.getAttribute("data-qs-tab") === nextTab ? "true" : "false",
+              );
+            });
+            document.querySelectorAll("[data-qs-panel]").forEach((panel) => {
+              panel.hidden = panel.getAttribute("data-qs-panel") !== nextTab;
+            });
           });
         });
 

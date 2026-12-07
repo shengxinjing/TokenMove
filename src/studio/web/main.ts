@@ -194,8 +194,9 @@ const saveScheduleBtnEl = optionalGetElement<HTMLButtonElement>("save-schedule-b
 const scheduleFeedbackEl = optionalGetElement<HTMLParagraphElement>("schedule-feedback");
 
 const studioRuntimeMode = getStudioRuntimeMode();
-const isStaticRuntime =
-  studioRuntimeMode === "static" || studioRuntimeMode === "bilibili-toy";
+const isBilibiliToy = studioRuntimeMode === "bilibili-toy";
+const usesToyCamera = isBilibiliToy && window.parent !== window;
+const isStaticRuntime = studioRuntimeMode === "static" || isBilibiliToy;
 const showStaticHomeLink = studioRuntimeMode === "static";
 const searchParams = new URLSearchParams(window.location.search);
 const rawBreakId = searchParams.get("breakId");
@@ -1340,6 +1341,7 @@ async function toggleCameraFacingMode(): Promise<void> {
     const nextCam = await startCamera({
       video: videoEl,
       facingMode: nextFacingMode,
+      useToySdk: usesToyCamera,
       isCancelled: () =>
         currentRun !== runToken || swapAbort.signal.aborted || document.hidden,
       signal: swapAbort.signal,
@@ -1573,7 +1575,7 @@ async function runInitialPreload(): Promise<void> {
 
 function init(): void {
   document.documentElement.dataset.runtime = studioRuntimeMode;
-  if (studioRuntimeMode === "bilibili-toy") {
+  if (isBilibiliToy) {
     disposeBilibiliContainerInsets = initBilibiliContainerInsets();
   }
 
@@ -1593,7 +1595,9 @@ function init(): void {
   renderScheduleControls();
   applyCameraFacingVisuals();
   void refreshCameraFlipAvailability();
-  void initCameraPermissionTracking();
+  if (!usesToyCamera) {
+    void initCameraPermissionTracking();
+  }
 
   debugPanelEl.hidden = !debugEnabled;
   initAuthorModal();
@@ -2047,7 +2051,7 @@ function renderExerciseSelector(): void {
           void beginSession();
           return;
         }
-        if (autoStart && preloadStatus === "loading") {
+        if (autoStart && preloadStatus === "loading" && !usesToyCamera) {
           // Unlock WebAudio synchronously inside this user click so auto-start
           // right after preload keeps voice coaching and BGM enabled.
           audioCoach.unlock();
@@ -2510,9 +2514,12 @@ async function beginSession(): Promise<void> {
   const clickedSnoozeCount = daemonSnoozeCount;
 
   try {
-    await refreshDaemonStatus(PRE_START_STATUS_TIMEOUT_MS, runAbort.signal, {
-      allowDuringPreparing: true,
-    });
+    // The Toy SDK requires camera capture to start inside the click handler.
+    if (!isStaticRuntime) {
+      await refreshDaemonStatus(PRE_START_STATUS_TIMEOUT_MS, runAbort.signal, {
+        allowDuringPreparing: true,
+      });
+    }
 
     if (isCancelled() || document.hidden) {
       clearPrepareTimer();
@@ -2556,6 +2563,7 @@ async function beginSession(): Promise<void> {
     const cam = await startCamera({
       video: videoEl,
       facingMode: cameraFacingMode,
+      useToySdk: usesToyCamera,
       isCancelled,
       signal: runAbort.signal,
       onTrackEnded: buildOnTrackEndedHandler(currentRun, attemptId),

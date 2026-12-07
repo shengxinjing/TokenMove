@@ -35,6 +35,12 @@ export interface StartCameraOptions {
   onTrackEnded: () => void;
   signal?: AbortSignal;
   facingMode?: CameraFacingMode;
+  useToySdk?: boolean;
+}
+
+interface ToyCameraSdk {
+  requestCamera(options: { facingMode: CameraFacingMode }): Promise<MediaStream>;
+  stopMedia(stream: MediaStream): Promise<void>;
 }
 
 export interface CameraGlobalLike {
@@ -352,18 +358,51 @@ async function requestVideoStream(
 export async function startCamera(
   options: StartCameraOptions,
 ): Promise<CameraSessionHandle> {
-  const { video, isCancelled, onTrackEnded, signal, facingMode = "user" } = options;
+  const {
+    video,
+    isCancelled,
+    onTrackEnded,
+    signal,
+    facingMode = "user",
+    useToySdk = false,
+  } = options;
 
   if (isCancelled() || signal?.aborted || document.hidden) {
     throw new CameraCancelledError();
   }
 
+  // The cross-origin Toy frame cannot capture directly. Its SDK asks the host
+  // to acquire a video-only stream and relays it within the browser.
+  const toy = useToySdk
+    ? (window as Window & { toy?: ToyCameraSdk }).toy
+    : undefined;
+  if (
+    useToySdk &&
+    (typeof toy?.requestCamera !== "function" || typeof toy.stopMedia !== "function")
+  ) {
+    throw new CameraStartError(t("camera.toyUnavailable"));
+  }
+
   let stream: MediaStream;
   try {
-    stream = await requestVideoStream(facingMode);
+    stream = toy
+      ? await toy.requestCamera({ facingMode })
+      : await requestVideoStream(facingMode);
   } catch (error: unknown) {
-    if (isCancelled() || signal?.aborted) {
+    if (isCancelled() || signal?.aborted || document.hidden) {
       throw new CameraCancelledError();
+    }
+    if (toy) {
+      const denied =
+        isCameraPermissionDeniedError(error) ||
+        (error !== null &&
+          typeof error === "object" &&
+          "type" in error &&
+          error.type === "user_denied");
+      throw new CameraStartError(
+        t(denied ? "camera.toyDenied" : "camera.toyUnavailable"),
+        denied,
+      );
     }
     throw new CameraStartError(
       mapCameraError(error),
@@ -388,6 +427,11 @@ export async function startCamera(
       cleanup();
     }
     trackCleanups.length = 0;
+    try {
+      void toy?.stopMedia(stream).catch(() => undefined);
+    } catch {
+      // Always stop the received tracks, even if the host bridge has closed.
+    }
     stopMediaStream(stream);
     clearVideoElement(video, stream);
   };

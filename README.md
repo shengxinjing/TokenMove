@@ -4,15 +4,17 @@
 
 <p align="center">
   <strong>Burn tokens, move your body.</strong><br />
-  Non-blocking movement reminders for desk workers and AI coding developers - triggered by active-time intervals, AI token usage, or anytime on demand, verified 100% locally with offline MediaPipe Pose.
+  Zero-install web Pose Studio and AI Agent movement reminders - let Claude Code, Codex, or OpenClaw nudge you to stretch every 30 minutes or after long tasks, verified 100% locally in your browser.
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+  <a href="https://tokenmove.deepdrink.ai/studio/"><strong>Try Online (Zero Install)</strong></a> |
+  <strong>English</strong> |
+  <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Node-%3E%3D22-339933?style=flat-square" alt="Node >= 22" />
+  <img src="https://img.shields.io/badge/Zero%20Install-Web%20%2B%20Agent%20Skill-0EA472?style=flat-square" alt="Zero Install Web + Agent Skill" />
   <img src="https://img.shields.io/badge/Agents-Never%20Blocked-2EE6A6?style=flat-square" alt="Never Blocks Agents" />
   <img src="https://img.shields.io/badge/Camera-100%25%20Local%20Offline-38BDF8?style=flat-square" alt="100% Local Offline" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-94A3B8?style=flat-square" alt="MIT License" /></a>
@@ -22,47 +24,67 @@
 
 ## Quick Start
 
-Requires **Node.js >= 22** and a desktop browser with a webcam (macOS, Windows, or Linux).
+### 1. Let Your AI Agent Remind You (Zero Install, Recommended)
 
-### 1. Try Immediately (No Install)
-
-```bash
-npx tokenmove
-```
-
-This starts the local studio at `http://127.0.0.1:4193` and opens your browser. Pick an exercise, click **Start**, and the camera stops automatically once you finish.
-
-### 2. Install Globally (Recommended)
+Install the official TokenMove Agent Skill (works with Claude Code, Codex, OpenClaw, Cursor, and more):
 
 ```bash
-npm install -g tokenmove
+npx skills add shengxinjing/TokenMove
 ```
 
----
+Built-in safeguards in [`skills/tokenmove/`](./skills/tokenmove/SKILL.md):
+- **Rotates all 10 exercises** so every break feels fresh (`--pool seated` available for desk-only moves).
+- **Never steals focus** during meetings or typing (`--mode notify` by default, or `--mode background` if requested).
+- **Skips when locked or idle** (macOS screen lock / 5-minute HID idle detection) so AFK periods never stack browser tabs.
 
-## Usage
+**Or paste one sentence directly (zero install at all):**
 
-### Move Anytime
+- **General prompt (Claude Code / Codex / OpenClaw):**
+
+```text
+Remind me to take a 1-minute TokenMove break every 30 minutes or after long tasks: rotate across https://tokenmove.deepdrink.ai/studio/?exercise=<id> (neck-write, punch-bag, shoulder-shrug, air-shot, neck-tilt, iron-shoulder, side-bend, chest-open, overhead-reach, squat). Skip when locked or away, and never interrupt running tasks.
+```
+
+- **Claude Code `/loop` one-liner:**
+
+```text
+/loop 30m Remind me with a short desktop notice and a rotated https://tokenmove.deepdrink.ai/studio/?exercise=<id> link when I am active at my desk.
+```
+
+### 2. Open in Browser Directly (Zero Install)
+
+Open **[https://tokenmove.deepdrink.ai/studio/](https://tokenmove.deepdrink.ai/studio/)** in any modern desktop or mobile browser, pick an exercise, and click **Start**.
+
+Jump straight to any move with `?exercise=<id>`, for example:
+
+```text
+https://tokenmove.deepdrink.ai/studio/?exercise=punch-bag
+```
+
+Camera frames and MediaPipe Pose inference run 100% locally in your browser and never leave your device.
+
+### 3. Local CLI & Background Daemon (Optional, Node.js >= 22)
+
+Prefer an offline local server (`http://127.0.0.1:4193`) or OS-level background daemon without relying on an active agent session?
 
 ```bash
-tokenmove          # Open local Pose Studio
-tokenmove move     # Trigger a movement break right now
+npx tokenmove               # Start local Pose Studio and open browser
+npm install -g tokenmove    # Or install globally
 ```
 
-### Background Interval Reminders (Every 30 Minutes by Default)
+#### Local Background Interval Reminders (Every 30 Minutes by Default)
 
 Counts only active time at your computer - locked, sleeping, or away time never builds up reminders:
 
 ```bash
 tokenmove daemon              # Start background daemon (default: 30 active minutes)
+tokenmove move                # Trigger a movement break right now
 tokenmove interval 45         # Change reminder interval to 45 minutes
 tokenmove snooze --minutes 30 # Snooze the current reminder for 30 minutes
 tokenmove status              # Check current timer and stats
 ```
 
-You can also switch trigger modes and intervals directly in the Pose Studio sidebar.
-
-### Coding Agent Integration (Optional)
+#### Coding Agent Hooks & Magpie Token Mode (Optional)
 
 Install silent, non-blocking hooks for Claude Code or Codex (zero stdout/stderr, never slows down prompts):
 
@@ -84,13 +106,15 @@ tokenmove daemon --interval 30 --mode hybrid
 
 ## Built-In Exercises (10)
 
-- **Desk Warm-Ups (Seated)**: Chin "Mi", Shrugs, Side Bend, Neck Tilt, Arm Raise, Chest Open
-- **Active Stress Relief**: Punch Bag, Squats
-- **Fun Moves**: Air Shot, Iron Shoulder
+- **Desk Warm-Ups (Seated)**: Chin "Mi" (`neck-write`), Shrugs (`shoulder-shrug`), Side Bend (`side-bend`), Neck Tilt (`neck-tilt`), Arm Raise (`overhead-reach`), Chest Open (`chest-open`)
+- **Active Stress Relief**: Punch Bag (`punch-bag`), Squats (`squat`)
+- **Fun Moves**: Air Shot (`air-shot`), Iron Shoulder (`iron-shoulder`)
+
+Deep-link any exercise via `https://tokenmove.deepdrink.ai/studio/?exercise=<id>`.
 
 ---
 
-## Common Commands
+## Common CLI Commands
 
 | Command | Description |
 |---|---|
